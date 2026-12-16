@@ -416,6 +416,13 @@ class EdgeBarService : AccessibilityService() {
             }
         }
 
+        // Tell Android this strip is ours, so the system back gesture doesn't grab the swipe
+        // half-way through and cancel it (that's when the stock back arrow showed up instead).
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            super.onLayout(changed, left, top, right, bottom)
+            systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, width, height))
+        }
+
         override fun onDraw(canvas: Canvas) {
             if (alphaLevel <= 0f) return
             paint.alpha = (alphaLevel * 255).toInt()

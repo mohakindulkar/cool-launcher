@@ -56,7 +56,7 @@
             android:excludeFromRecents="true"
             android:resumeWhilePausing="true"
             android:screenOrientation="nosensor"
-            android:windowSoftInputMode="adjustResize"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density|navigation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -405,7 +405,13 @@ private fun LauncherApp(vm: LauncherViewModel) {
             val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
             // Coming back to the home screen from an app replays the boot-in and glitch.
             var wasResumed by remember { mutableStateOf(true) }
+            val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+            val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
             LaunchedEffect(resumed) {
+                // Leaving for an app drops focus from the drawer's search box, so the keyboard
+                // doesn't pop back up when you return.
+                if (!resumed) focusManager.clearFocus(force = true)
+                else keyboard?.hide()
                 if (resumed && !wasResumed && drawer.value < 0.01f) bootKey++
                 wasResumed = resumed
             }

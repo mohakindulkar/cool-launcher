@@ -1,14 +1,10 @@
 {
-  "versionCode": 14,
-  "versionName": "0.4.0",
-  "sizeBytes": 3497845,
-  "notes": "0.4: Night City look.",
+  "versionCode": 15,
+  "versionName": "0.4.1",
+  "sizeBytes": 3497849,
+  "notes": "Fixes for the keyboard and the back gesture.",
   "changes": [
-    "Battery health bar with 10-second glitches, RAM bar, greeting and weather",
-    "Auto palette: normal, critical (low battery or hot) and night modes",
-    "Chakra Petch clock, status bar hidden, Radioport at the bottom, optional Quickhacks bar",
-    "Glyph icons in hex badges, target-lock app launch, glitch tears on the drawer and groups",
-    "Sandevistan switcher: Neon rail, uses Shizuku's exact Recents list, Shizuku errors shown in Permissions",
-    "Street names: Ripperdoc, Vault, Inventory, Radioport, Patches"
+    "Returning home no longer opens the keyboard",
+    "The edge strips now claim their area from the system back gesture, so it can't take over a swipe half-way"
   ]
 }
