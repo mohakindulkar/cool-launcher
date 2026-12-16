@@ -1,10 +1,9 @@
 {
-  "versionCode": 16,
-  "versionName": "0.4.2",
+  "versionCode": 17,
+  "versionName": "0.4.3",
   "sizeBytes": 3481357,
-  "notes": "Payment apps work again.",
+  "notes": "Edge strips step aside in landscape.",
   "changes": [
-    "The edge bar no longer has permission to read the screen, so UPI and payment apps stop blocking payments",
-    "The switcher's exact list comes from Shizuku; without it, it lists apps you opened"
+    "The edge switcher and back strips turn off while the phone is sideways, so games and videos get the whole edge"
   ]
 }

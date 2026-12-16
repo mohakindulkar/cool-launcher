@@ -192,7 +192,7 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
 
             Label(nm("Sandevistan (edge bar)", "Edge bar"))
             Hint("A thin strip on the right edge, in every app. Slide up on it to go back through recent apps, down for home, inward for back. Hold for recents.")
-            Toggle("Edge bar", "Show the strip on the right edge.", state.edgeEnabled, actions.onEdgeEnabled)
+            Toggle("Edge bar", "Show the strip on the right edge. It turns itself off in landscape, so games get the whole screen.", state.edgeEnabled, actions.onEdgeEnabled)
             Toggle(
                 "Left edge strip",
                 "A second strip on the left edge that works the same way: slide to switch apps, swipe in for back, hold for recents.",

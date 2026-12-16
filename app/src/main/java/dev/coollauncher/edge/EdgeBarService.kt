@@ -157,6 +157,11 @@ class EdgeBarService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshHandle()
+    }
+
     override fun onDestroy() {
         runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
         runCatching { unregisterReceiver(screenReceiver) }
@@ -242,7 +247,9 @@ class EdgeBarService : AccessibilityService() {
     }
 
     private fun refreshHandle() {
-        val on = prefs.getBoolean("edge_bar_enabled", true) && !screenLocked
+        // Off in landscape, so games and videos get the whole screen edge.
+        val portrait = resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val on = prefs.getBoolean("edge_bar_enabled", true) && !screenLocked && portrait
         val style = EdgeHandle.entries.getOrElse(prefs.getInt("edge_handle", EdgeHandle.Subtle.ordinal)) { EdgeHandle.Subtle }
         val alpha = when (style) { EdgeHandle.Visible -> 0.85f; EdgeHandle.Subtle -> 0.3f; EdgeHandle.Hidden -> 0f }
         fun apply(view: HandleView?, params: WindowManager.LayoutParams?, enabled: Boolean) {
