@@ -6,6 +6,16 @@ import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.graphics.shapes.Morph
+import dev.coollauncher.ui.shapes.MorphShape
+import dev.coollauncher.ui.theme.Flex
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -107,20 +117,23 @@ fun ClockFace(style: ClockStyle, now: LocalDateTime, modifier: Modifier = Modifi
         when (style) {
             ClockStyle.Tall -> TallClock(now, is24)
             ClockStyle.Dial -> DialClock(now)
+            ClockStyle.Bubble -> BubbleClock(now, is24)
             ClockStyle.Wide -> WideClock(now, is24)
         }
     }
 }
 
-/** Stacked condensed digits. Each digit rolls in on its own when it changes. */
+/** Stacked condensed digits on the left; a ticking cookie and the date stand beside them. */
 @Composable
 private fun TallClock(now: LocalDateTime, is24: Boolean) {
     val hour = now.format(DateTimeFormatter.ofPattern(if (is24) "HH" else "hh"))
     val minute = now.format(DateTimeFormatter.ofPattern("mm"))
+    val density = androidx.compose.ui.platform.LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Two digit rows (0.775em each, 0.06em apart) plus the date row must fit.
-        val byHeight = (maxHeight.value - 72f) / (FIGURE_HEIGHT_EM * 2 + 0.06f)
-        val byWidth = maxWidth.value / 0.6f
+        // Two digit rows (0.775em each, 0.06em apart) must fit the height; digits plus the
+        // side column (~150dp) must fit the width.
+        val byHeight = (maxHeight.value - 8f) / (FIGURE_HEIGHT_EM * 2 + 0.09f)
+        val byWidth = (maxWidth.value - 150f) / 0.62f
         val size = minOf(byHeight, byWidth).coerceIn(64f, 300f).sp
         val style = ClockType.tall.copy(
             fontSize = size,
@@ -128,12 +141,72 @@ private fun TallClock(now: LocalDateTime, is24: Boolean) {
             color = MaterialTheme.colorScheme.primaryFixed,
             shadow = legibility,
         )
-        Column {
-            DigitRow(hour, style)
-            Spacer(Modifier.height(with(androidx.compose.ui.platform.LocalDensity.current) { (size * 0.06f).toDp() }))
-            DigitRow(minute, style.copy(color = MaterialTheme.colorScheme.primaryFixedDim))
-            Spacer(Modifier.height(16.dp))
-            DateRow(now)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column {
+                DigitRow(hour, style)
+                Spacer(Modifier.height(with(density) { (size * 0.06f).toDp() }))
+                DigitRow(minute, style.copy(color = MaterialTheme.colorScheme.primaryFixedDim))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(
+                Modifier.padding(bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SecondsCookie(now)
+                Text(
+                    dateText(now, "EEEE"),
+                    style = MaterialTheme.typography.headlineSmall.copy(shadow = legibility),
+                    color = MaterialTheme.colorScheme.primaryFixed,
+                )
+                Text(
+                    dateText(now, "dMMMM"),
+                    style = MaterialTheme.typography.titleMedium.copy(shadow = legibility),
+                    color = MaterialTheme.colorScheme.primaryFixedDim,
+                )
+                AlarmChip(now)
+            }
+        }
+    }
+}
+
+/** A 7-sided cookie that clicks round like a gear, once a second, carrying the seconds. */
+@Composable
+private fun SecondsCookie(now: LocalDateTime) {
+    val shape = remember { PolygonShape(MaterialShapes.Cookie7Sided) }
+    val turn by animateFloatAsState(
+        now.toLocalTime().toSecondOfDay() * (360f / 7f / 5f),
+        MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "gear",
+    )
+    Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer { rotationZ = turn }.clip(shape)
+                .background(MaterialTheme.colorScheme.tertiaryContainer),
+        )
+        Text(
+            "%02d".format(now.second),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+    }
+}
+
+@Composable
+private fun AlarmChip(now: LocalDateTime) {
+    val context = LocalContext.current
+    val alarm = remember(now.minute) { nextAlarmText(context) } ?: return
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    ) {
+        Row(
+            Modifier.padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Alarm, contentDescription = "Next alarm", modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(alarm, style = MaterialTheme.typography.titleSmall)
         }
     }
 }
@@ -218,11 +291,23 @@ private fun DateRow(now: LocalDateTime) {
     }
 }
 
-/** An analog face inside a 12-sided cookie, with a seconds dot riding the scallops. */
+/**
+ * An analog face inside a 12-sided cookie. The scallops click round once a second like a gear,
+ * the seconds dot sweeps smoothly, and on each new minute the face squeezes into a 9-sided
+ * cookie and springs back.
+ */
 @Composable
 private fun DialClock(now: LocalDateTime) {
     val colors = MaterialTheme.colorScheme
-    val cookie = remember { PolygonShape(MaterialShapes.Cookie12Sided) }
+    val morph = remember { Morph(MaterialShapes.Cookie12Sided, MaterialShapes.Cookie9Sided) }
+    val pulse = remember { Animatable(0f) }
+    LaunchedEffect(now.hour * 60 + now.minute) {
+        pulse.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 300f))
+        pulse.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 120f))
+    }
+    val secondOfDay = now.toLocalTime().toSecondOfDay()
+    val gear by animateFloatAsState(secondOfDay * 3f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "gear")
+    val sweep by animateFloatAsState(secondOfDay * 6f, tween(1000, easing = LinearEasing), label = "sweep")
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val dial = minOf(maxHeight * 0.92f, maxWidth * 0.56f)
     Row(
@@ -230,13 +315,21 @@ private fun DialClock(now: LocalDateTime) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Box(
-            Modifier.size(dial).clip(cookie).background(colors.primaryContainer),
-        ) {
-            Canvas(Modifier.fillMaxSize().padding(14.dp)) {
+        Box(Modifier.size(dial)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        rotationZ = gear
+                        val sq = 1f - pulse.value * 0.06f
+                        scaleX = sq; scaleY = sq
+                    }
+                    .clip(MorphShape(morph, pulse.value.coerceIn(0f, 1f)))
+                    .background(colors.primaryContainer),
+            )
+            Canvas(Modifier.fillMaxSize().padding(16.dp)) {
                 val c = center
                 val r = size.minDimension / 2f
-                // Hour marks: four bold dots at the quarters, the rest small.
                 for (i in 0 until 12) {
                     val major = i % 3 == 0
                     rotate(i * 30f, c) {
@@ -255,8 +348,8 @@ private fun DialClock(now: LocalDateTime) {
                 rotate(minutes * 6f, c) {
                     drawLine(colors.primary, c, Offset(c.x, c.y - r * 0.74f), strokeWidth = r * 0.08f, cap = StrokeCap.Round)
                 }
-                rotate(now.second * 6f, c) {
-                    drawCircle(colors.tertiary, radius = r * 0.06f, center = Offset(c.x, c.y - r * 0.86f))
+                rotate(sweep, c) {
+                    drawCircle(colors.tertiary, radius = r * 0.065f, center = Offset(c.x, c.y - r * 0.86f))
                 }
                 drawCircle(colors.onPrimaryContainer, radius = r * 0.07f, center = c)
             }
@@ -276,8 +369,56 @@ private fun DialClock(now: LocalDateTime) {
                 style = MaterialTheme.typography.titleMedium.copy(shadow = legibility),
                 color = colors.primaryFixedDim.copy(alpha = 0.8f),
             )
+            AlarmChip(now)
         }
     }
+    }
+}
+
+/**
+ * Hours and minutes in two overlapping bubbles. The bubbles drift round slowly; when the
+ * minute changes, the minute bubble pops.
+ */
+@Composable
+private fun BubbleClock(now: LocalDateTime, is24: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val hourShape = remember { PolygonShape(MaterialShapes.Cookie9Sided) }
+    val minuteShape = remember { PolygonShape(MaterialShapes.Sunny) }
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(now.hour * 60 + now.minute) {
+        pop.snapTo(0.82f)
+        pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 260f))
+    }
+    val secondOfDay = now.toLocalTime().toSecondOfDay()
+    val drift by animateFloatAsState(secondOfDay * 1.5f, tween(1000, easing = LinearEasing), label = "drift")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val big = minOf(maxHeight * 0.74f, maxWidth * 0.62f)
+        val small = big * 0.74f
+        val digits = Flex.family(900, 100f, 144f)
+        // Hour bubble, top left.
+        Box(Modifier.size(big), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = drift }.clip(hourShape).background(colors.primaryContainer))
+            Text(
+                now.format(DateTimeFormatter.ofPattern(if (is24) "HH" else "h")),
+                style = TextStyle(fontFamily = digits, fontSize = (big.value * 0.42f).sp, color = colors.onPrimaryContainer),
+            )
+        }
+        // Minute bubble, overlapping from the bottom right.
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = maxWidth * 0.06f, bottom = 40.dp)
+                .size(small)
+                .graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.fillMaxSize().graphicsLayer { rotationZ = -drift * 1.6f }.clip(minuteShape).background(colors.tertiaryContainer))
+            Text(
+                now.format(DateTimeFormatter.ofPattern("mm")),
+                style = TextStyle(fontFamily = digits, fontSize = (small.value * 0.4f).sp, color = colors.onTertiaryContainer),
+            )
+        }
+        Box(Modifier.align(Alignment.BottomStart)) { DateRow(now) }
     }
 }
 
@@ -298,7 +439,30 @@ private fun WideClock(now: LocalDateTime, is24: Boolean) {
             )
             Spacer(Modifier.height(4.dp))
             DateRow(now)
+            Spacer(Modifier.height(14.dp))
+            DayProgress(now)
             Spacer(Modifier.height(12.dp))
         }
+    }
+}
+
+/** How much of today has gone, as a slow wave. */
+@Composable
+private fun DayProgress(now: LocalDateTime) {
+    val fraction = now.toLocalTime().toSecondOfDay() / 86_400f
+    val pct = (fraction * 100).toInt()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        LinearWavyProgressIndicator(
+            progress = { fraction },
+            color = MaterialTheme.colorScheme.primaryFixed,
+            trackColor = MaterialTheme.colorScheme.primaryFixed.copy(alpha = 0.25f),
+            modifier = Modifier.width(180.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            "$pct% of today",
+            style = MaterialTheme.typography.labelLarge.copy(shadow = legibility),
+            color = MaterialTheme.colorScheme.primaryFixedDim,
+        )
     }
 }

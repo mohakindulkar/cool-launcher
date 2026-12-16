@@ -10,7 +10,14 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -82,6 +89,7 @@ fun MusicWidget(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onOpenPlayer: () -> Unit,
+    onSeek: (Long) -> Unit,
     onGrantAccess: () -> Unit,
     onOpenAppInfo: () -> Unit,
     onOpenMusicApp: () -> Unit,
@@ -102,7 +110,7 @@ fun MusicWidget(
             label = "music",
         ) { s ->
             when (s) {
-                is MusicState.Playing -> PlayerContent(s.now, bars, onPlayPause, onNext, onPrevious, onOpenPlayer)
+                is MusicState.Playing -> PlayerContent(s.now, bars, onPlayPause, onNext, onPrevious, onOpenPlayer, onSeek)
                 MusicState.Idle -> EmptyContent(
                     title = "Nothing playing",
                     body = "Start a song in any music app and it shows up here.",
@@ -132,6 +140,7 @@ private fun PlayerContent(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onOpenPlayer: () -> Unit,
+    onSeek: (Long) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(18.dp)) {
@@ -168,9 +177,9 @@ private fun PlayerContent(
             high = colors.tertiary,
             modifier = Modifier.fillMaxWidth().height(64.dp),
         )
-        Spacer(Modifier.height(12.dp))
-        TrackProgress(now)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(6.dp))
+        SeekBar(now, onSeek)
+        Spacer(Modifier.height(10.dp))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -218,21 +227,82 @@ private fun SpinningArt(now: NowPlaying) {
     }
 }
 
+/**
+ * Wavy progress that you can tap or drag to seek. While dragging, the wave flattens,
+ * a tall thumb appears and the time labels follow your finger.
+ */
 @Composable
-private fun TrackProgress(now: NowPlaying) {
+private fun SeekBar(now: NowPlaying, onSeek: (Long) -> Unit) {
     if (now.durationMs <= 0) return
     var tick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(now.isPlaying) {
         while (now.isPlaying) withFrameMillis { tick = it }
     }
+    var drag by remember { mutableStateOf<Float?>(null) }
     val colors = MaterialTheme.colorScheme
-    LinearWavyProgressIndicator(
-        progress = { tick.let { now.positionNow().toFloat() / now.durationMs } },
-        color = colors.primary,
-        trackColor = colors.surfaceContainerHighest,
-        amplitude = { if (now.isPlaying) 1f else 0f },
-        modifier = Modifier.fillMaxWidth(),
-    )
+    val live = tick.let { (now.positionNow().toFloat() / now.durationMs).coerceIn(0f, 1f) }
+    val fraction = drag ?: live
+    val thumb by animateFloatAsState(if (drag != null) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "thumb")
+    Column {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(36.dp)
+                .pointerInput(now.durationMs) {
+                    detectTapGestures { pos ->
+                        onSeek((pos.x / size.width).coerceIn(0f, 1f).times(now.durationMs).toLong())
+                    }
+                }
+                .pointerInput(now.durationMs) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { pos -> drag = (pos.x / size.width).coerceIn(0f, 1f) },
+                        onDragEnd = { drag?.let { onSeek((it * now.durationMs).toLong()) }; drag = null },
+                        onDragCancel = { drag = null },
+                    ) { change, dx ->
+                        change.consume()
+                        drag = ((drag ?: live) + dx / size.width).coerceIn(0f, 1f)
+                    }
+                }
+                .semantics {
+                    contentDescription = "Seek. ${formatTime(now.positionNow())} of ${formatTime(now.durationMs)}"
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            LinearWavyProgressIndicator(
+                progress = { fraction },
+                color = colors.primary,
+                trackColor = colors.surfaceContainerHighest,
+                amplitude = { if (now.isPlaying && drag == null) 1f else 0f },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (thumb > 0.01f) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val x = size.width * fraction
+                    val h = size.height * (0.4f + 0.6f * thumb)
+                    drawRoundRect(
+                        color = colors.primary,
+                        topLeft = androidx.compose.ui.geometry.Offset(x - 3.dp.toPx(), (size.height - h) / 2f),
+                        size = androidx.compose.ui.geometry.Size(6.dp.toPx(), h),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            val shown = (fraction * now.durationMs).toLong()
+            Text(formatTime(shown), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Text("−" + formatTime(now.durationMs - shown), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
 /** Circle when paused, rounded square while playing, squeezed toward a cookie when pressed. */

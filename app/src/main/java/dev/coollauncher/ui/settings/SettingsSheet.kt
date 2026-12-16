@@ -1,17 +1,28 @@
 package dev.coollauncher.ui.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
@@ -19,13 +30,20 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import dev.coollauncher.data.AppInfo
 import dev.coollauncher.data.ClockStyle
+import dev.coollauncher.data.DrawerMode
+import dev.coollauncher.data.EdgeHandle
 import dev.coollauncher.data.Palette
+import dev.coollauncher.edge.ShizukuState
+import dev.coollauncher.update.UpdateState
 
 data class SettingsState(
     val clockStyle: ClockStyle,
@@ -35,6 +53,15 @@ data class SettingsState(
     val mediaAccess: Boolean,
     val mic: Boolean,
     val isDefaultHome: Boolean,
+    val drawerMode: DrawerMode,
+    val hiddenCount: Int,
+    val swipeLeftApp: AppInfo?,
+    val edgeEnabled: Boolean,
+    val edgeService: Boolean,
+    val edgeHandle: EdgeHandle,
+    val shizuku: ShizukuState,
+    val version: String,
+    val update: UpdateState,
 )
 
 class SettingsActions(
@@ -46,6 +73,16 @@ class SettingsActions(
     val onRequestMic: () -> Unit,
     val onSetDefaultHome: () -> Unit,
     val onWallpaper: () -> Unit,
+    val onDrawerMode: (DrawerMode) -> Unit,
+    val onShowHidden: () -> Unit,
+    val onPickSwipeLeft: () -> Unit,
+    val onEdgeEnabled: (Boolean) -> Unit,
+    val onEdgeHandle: (EdgeHandle) -> Unit,
+    val onOpenAccessibility: () -> Unit,
+    val onShizuku: () -> Unit,
+    val onCheckUpdates: () -> Unit,
+    val onInstallUpdate: () -> Unit,
+    val onInstallPermission: () -> Unit,
 )
 
 @Composable
@@ -64,28 +101,19 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
             )
 
             if (!state.isDefaultHome) {
-                ListItem(
-                    headlineContent = { Text("Cool Launcher isn't your home app yet") },
-                    supportingContent = { Text("The home button still opens your old launcher.") },
-                    trailingContent = { Button(onClick = actions.onSetDefaultHome) { Text("Make default") } },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                )
+                Item(
+                    "Cool Launcher isn't your home app yet",
+                    "The home button still opens your old launcher.",
+                ) { Button(onClick = actions.onSetDefaultHome) { Text("Make default") } }
             }
 
             Label("Clock")
             Choice(ClockStyle.entries, state.clockStyle, { it.label }, actions.onClockStyle)
-            Text(
-                "You can also swipe the clock sideways.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
-            )
+            Hint("Double-tap the clock to switch faces. Tap it to open alarms.")
 
             Label("Colors")
             Choice(Palette.entries, state.palette, { it.label }, actions.onPalette)
-
-            Spacer(Modifier.height(8.dp))
-            Toggle("Themed icons", "Tint icons to match your colors, where the app supports it.", state.themedIcons, actions.onThemedIcons)
+            Toggle("Themed icons on home", "Tint home screen icons to match your colors, where the app supports it.", state.themedIcons, actions.onThemedIcons)
             Toggle(
                 "Hide navigation bar",
                 "Hides the bar on the home screen. Swipe in from the bottom edge to show it briefly.",
@@ -93,32 +121,133 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
                 actions.onHideNavBar,
             )
 
+            Label("App drawer")
+            Choice(DrawerMode.entries, state.drawerMode, { it.label }, actions.onDrawerMode)
+            Hint("Groups sort your apps by what they're for. Long-press an app to move it, or a group's name to rename it.")
+            Item(
+                "Hidden apps",
+                if (state.hiddenCount == 0) "None. Long-press empty space in the drawer to see them later."
+                else "${state.hiddenCount} hidden. Long-press empty space in the drawer to open them.",
+            ) { FilledTonalButton(onClick = actions.onShowHidden) { Text("Show") } }
+
+            Label("Swipes on the home screen")
+            Item("Swipe up", "All apps") {}
+            Item("Swipe down", "Notifications") {}
+            Item("Swipe right", "Google feed") {}
+            Item(
+                "Swipe left",
+                state.swipeLeftApp?.label ?: "Stage Z-Tune isn't installed. Choose an app.",
+                leading = state.swipeLeftApp?.let { app -> { Image(app.native, contentDescription = null, modifier = Modifier.size(36.dp)) } },
+            ) { FilledTonalButton(onClick = actions.onPickSwipeLeft) { Text("Change") } }
+
+            Label("Edge bar")
+            Hint("A thin strip on the right edge, in every app. Swipe up on it to go back through recent apps, down for home, inward for back. Hold for recents.")
+            Toggle("Edge bar", "Show the strip on the right edge.", state.edgeEnabled, actions.onEdgeEnabled)
+            Item(
+                "Accessibility service",
+                if (state.edgeService) "On" else "Needed to draw the strip over other apps. If it's greyed out, allow restricted settings in App info first.",
+            ) { if (!state.edgeService) FilledTonalButton(onClick = actions.onOpenAccessibility) { Text("Turn on") } }
+            Item(
+                "Shizuku",
+                when (state.shizuku) {
+                    ShizukuState.Ready -> "Connected. Switching restores apps exactly where you left them."
+                    ShizukuState.NeedsPermission -> "Running. Allow Cool Launcher to use it."
+                    ShizukuState.NotRunning -> "Installed but not running. Start it in the Shizuku app."
+                    ShizukuState.NotInstalled -> "Optional. Without it, switching reopens apps by name and can't tell tasks apart."
+                },
+            ) {
+                val label = when (state.shizuku) {
+                    ShizukuState.Ready -> null
+                    ShizukuState.NeedsPermission -> "Allow"
+                    ShizukuState.NotRunning -> "Open"
+                    ShizukuState.NotInstalled -> "Get it"
+                }
+                if (label != null) FilledTonalButton(onClick = actions.onShizuku) { Text(label) }
+            }
+            Text("Handle", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 8.dp))
+            Choice(EdgeHandle.entries, state.edgeHandle, { it.label }, actions.onEdgeHandle)
+
             Label("Music card")
-            Permission(
-                title = "Show what's playing",
-                body = if (state.mediaAccess) "Allowed" else "Needs notification access. Notifications aren't read.",
-                granted = state.mediaAccess,
-                action = "Allow",
-                onAction = actions.onGrantMedia,
-            )
-            Permission(
-                title = "Bars react to sound",
-                body = if (state.mic) "Allowed" else "Needs the microphone permission to read the phone's audio output. Nothing is recorded. Without it the bars move on their own.",
-                granted = state.mic,
-                action = "Allow",
-                onAction = actions.onRequestMic,
-            )
+            Item(
+                "Show what's playing",
+                if (state.mediaAccess) "Allowed" else "Needs notification access. Notifications aren't read.",
+            ) { if (!state.mediaAccess) FilledTonalButton(onClick = actions.onGrantMedia) { Text("Allow") } }
+            Item(
+                "Bars react to sound",
+                if (state.mic) "Allowed" else "Needs the microphone permission to read the phone's audio output. Nothing is recorded. Without it the bars move on their own.",
+            ) { if (!state.mic) FilledTonalButton(onClick = actions.onRequestMic) { Text("Allow") } }
 
             Label("Wallpaper")
-            ListItem(
-                headlineContent = { Text("Change wallpaper") },
-                supportingContent = { Text("Wallpaper colors restyle the launcher automatically.") },
-                trailingContent = { FilledTonalButton(onClick = actions.onWallpaper) { Text("Choose") } },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            )
+            Item("Change wallpaper", "Wallpaper colors restyle the launcher automatically.") {
+                FilledTonalButton(onClick = actions.onWallpaper) { Text("Choose") }
+            }
+
+            Label("Updates")
+            UpdateSection(state.version, state.update, actions)
         }
     }
 }
+
+@Composable
+private fun UpdateSection(version: String, update: UpdateState, actions: SettingsActions) {
+    AnimatedContent(
+        targetState = update,
+        contentKey = { it::class },
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "update",
+    ) { u ->
+        when (u) {
+            UpdateState.Idle -> Item("Version $version", "Updates come from this project's GitHub releases.") {
+                FilledTonalButton(onClick = actions.onCheckUpdates) { Text("Check for updates") }
+            }
+            UpdateState.Checking -> Item("Version $version", "Checking GitHub…") { LoadingIndicator(Modifier.size(40.dp)) }
+            UpdateState.UpToDate -> Item("Version $version", "You're on the latest version.") {
+                TextButton(onClick = actions.onCheckUpdates) { Text("Check again") }
+            }
+            is UpdateState.Available -> Column(Modifier.padding(horizontal = 24.dp)) {
+                Text("Version ${u.release.version} is available", style = MaterialTheme.typography.titleMedium)
+                if (u.release.notes.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        u.release.notes.take(600),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = actions.onInstallUpdate, modifier = Modifier.fillMaxWidth()) {
+                    Text("Download and install ${sizeText(u.release.sizeBytes)}")
+                }
+            }
+            is UpdateState.Downloading -> Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+                Text("Downloading ${u.release.version}… ${(u.progress * 100).toInt()}%", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(10.dp))
+                LinearWavyProgressIndicator(progress = { u.progress }, modifier = Modifier.fillMaxWidth())
+            }
+            UpdateState.Installing -> Item("Installing", "Confirm the update when Android asks. The launcher restarts on the new version.") {
+                LoadingIndicator(Modifier.size(40.dp))
+            }
+            is UpdateState.NeedsPermission -> Column(Modifier.padding(horizontal = 24.dp)) {
+                Text("Allow Cool Launcher to install updates", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Turn on Allow from this source, come back, then tap Download again.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = actions.onInstallPermission) { Text("Open setting") }
+                    FilledTonalButton(onClick = actions.onInstallUpdate) { Text("Download") }
+                }
+            }
+            is UpdateState.Failed -> Item("Update didn't finish", u.message) {
+                FilledTonalButton(onClick = if (u.release != null) actions.onInstallUpdate else actions.onCheckUpdates) { Text("Try again") }
+            }
+        }
+    }
+}
+
+private fun sizeText(bytes: Long): String = if (bytes <= 0) "" else "(%.1f MB)".format(bytes / 1_048_576f)
 
 @Composable
 private fun Label(text: String) {
@@ -126,7 +255,17 @@ private fun Label(text: String) {
         text,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp),
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
     )
 }
 
@@ -138,7 +277,8 @@ private fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, onSe
                 selected = option == selected,
                 onClick = { onSelect(option) },
                 shape = SegmentedButtonDefaults.itemShape(i, options.size),
-            ) { Text(label(option)) }
+                icon = {},
+            ) { Text(label(option), maxLines = 1) }
         }
     }
 }
@@ -154,11 +294,17 @@ private fun Toggle(title: String, body: String, checked: Boolean, onChange: (Boo
 }
 
 @Composable
-private fun Permission(title: String, body: String, granted: Boolean, action: String, onAction: () -> Unit) {
+private fun Item(
+    title: String,
+    body: String,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: @Composable () -> Unit,
+) {
     ListItem(
+        leadingContent = leading,
         headlineContent = { Text(title) },
         supportingContent = { Text(body) },
-        trailingContent = { if (!granted) FilledTonalButton(onClick = onAction) { Text(action) } },
+        trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { trailing(); Spacer(Modifier.width(0.dp)) } },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }

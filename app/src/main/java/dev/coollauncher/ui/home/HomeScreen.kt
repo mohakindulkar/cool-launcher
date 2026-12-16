@@ -47,6 +47,13 @@ import dev.coollauncher.ui.clock.rememberNow
 import dev.coollauncher.ui.components.AppIcon
 import dev.coollauncher.ui.drawer.AppMenu
 import dev.coollauncher.ui.shapes.IconShapes
+import dev.coollauncher.ui.gestures.LongPressLedger
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 
 @Composable
 fun HomeContent(
@@ -60,6 +67,7 @@ fun HomeContent(
     onRemoveFavorite: (AppInfo) -> Unit,
     onAppInfo: (AppInfo) -> Unit,
     onOpenDrawer: () -> Unit,
+    ledger: LongPressLedger,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -70,50 +78,41 @@ fun HomeContent(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(20.dp))
-        ClockPager(clockStyle, onClockStyle, onClockTap, Modifier.weight(1f).fillMaxWidth())
+        ClockArea(clockStyle, onClockStyle, onClockTap, Modifier.weight(1f).fillMaxWidth())
         Spacer(Modifier.height(16.dp))
         music()
         Spacer(Modifier.height(20.dp))
-        FavoritesGrid(favorites, themed, onLaunch, onRemoveFavorite, onAppInfo)
+        FavoritesGrid(favorites, themed, onLaunch, onRemoveFavorite, onAppInfo, ledger)
         DrawerHandle(onOpenDrawer)
     }
 }
 
+/**
+ * The clock face. Tap for alarms; double-tap to switch to the next face, which springs in
+ * from below while the old one shrinks away.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ClockPager(
-    style: ClockStyle,
-    onStyle: (ClockStyle) -> Unit,
-    onTap: () -> Unit,
-    modifier: Modifier,
-) {
-    val styles = ClockStyle.entries
-    val pager = rememberPagerState(initialPage = style.ordinal) { styles.size }
+private fun ClockArea(style: ClockStyle, onStyle: (ClockStyle) -> Unit, onTap: () -> Unit, modifier: Modifier) {
     val now = rememberNow()
-    LaunchedEffect(style) { if (pager.currentPage != style.ordinal) pager.animateScrollToPage(style.ordinal) }
-    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { onStyle(styles[it]) } }
-    Column(modifier) {
-        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
-            ClockFace(
-                styles[page], now,
-                Modifier
-                    .fillMaxSize()
-                    .clip(MaterialTheme.shapes.extraLarge)
-                    .clickable(onClickLabel = "Open alarms", onClick = onTap),
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            styles.indices.forEach { i ->
-                val active = pager.currentPage == i
-                val w by animateDpAsState(if (active) 22.dp else 6.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "dot")
-                Box(
-                    Modifier.size(width = w, height = 6.dp).background(
-                        if (active) MaterialTheme.colorScheme.primaryFixed else MaterialTheme.colorScheme.primaryFixed.copy(alpha = 0.4f),
-                        CircleShape,
-                    ),
-                )
-            }
-        }
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    AnimatedContent(
+        targetState = style,
+        transitionSpec = {
+            (scaleIn(spatial, initialScale = 0.85f) + fadeIn(effects)) togetherWith
+                (scaleOut(spatial, targetScale = 1.08f) + fadeOut(effects))
+        },
+        label = "clockFace",
+        modifier = modifier
+            .clip(MaterialTheme.shapes.extraLarge)
+            .combinedClickable(
+                onClickLabel = "Open alarms",
+                onDoubleClick = { onStyle(ClockStyle.entries[(style.ordinal + 1) % ClockStyle.entries.size]) },
+                onClick = onTap,
+            ),
+    ) { face ->
+        ClockFace(face, now, Modifier.fillMaxSize())
     }
 }
 
@@ -125,6 +124,7 @@ private fun FavoritesGrid(
     onLaunch: (AppInfo, Rect?) -> Unit,
     onRemove: (AppInfo) -> Unit,
     onAppInfo: (AppInfo) -> Unit,
+    ledger: LongPressLedger,
 ) {
     if (favorites.isEmpty()) {
         Text(
@@ -154,7 +154,7 @@ private fun FavoritesGrid(
                                 .combinedClickable(
                                     onClickLabel = "Open",
                                     onLongClickLabel = "More options",
-                                    onLongClick = { menu = true },
+                                    onLongClick = { ledger.childHandled(); menu = true },
                                     onClick = { onLaunch(app, bounds) },
                                 )
                                 .semantics { contentDescription = app.label },

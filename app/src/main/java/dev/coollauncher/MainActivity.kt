@@ -3,7 +3,10 @@ package dev.coollauncher
 import android.Manifest
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -12,52 +15,74 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DynamicFeed
+import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
+import dev.coollauncher.data.AppInfo
+import dev.coollauncher.edge.ShizukuState
+import dev.coollauncher.edge.ShizukuTasks
+import dev.coollauncher.system.HighRefresh
 import dev.coollauncher.system.SystemActions
 import dev.coollauncher.ui.components.launchOptions
 import dev.coollauncher.ui.drawer.AppDrawer
+import dev.coollauncher.ui.drawer.AppPickerDialog
+import dev.coollauncher.ui.drawer.DrawerActions
+import dev.coollauncher.ui.drawer.HiddenAppsSheet
+import dev.coollauncher.ui.drawer.MoveToGroupDialog
+import dev.coollauncher.ui.drawer.RenameGroupDialog
+import dev.coollauncher.ui.gestures.HomeSwipeHandler
+import dev.coollauncher.ui.gestures.LongPressLedger
+import dev.coollauncher.ui.gestures.emptySpaceLongPress
+import dev.coollauncher.ui.gestures.homeSwipes
 import dev.coollauncher.ui.home.HomeContent
+import dev.coollauncher.ui.home.SwipeReveal
 import dev.coollauncher.ui.music.MusicState
 import dev.coollauncher.ui.music.MusicWidget
 import dev.coollauncher.ui.settings.SettingsActions
 import dev.coollauncher.ui.settings.SettingsSheet
 import dev.coollauncher.ui.settings.SettingsState
 import dev.coollauncher.ui.theme.LauncherTheme
-import kotlinx.coroutines.withTimeoutOrNull
+import dev.coollauncher.update.UpdateState
+import dev.coollauncher.update.Updater
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.sign
 
 class MainActivity : ComponentActivity() {
     private val vm: LauncherViewModel by viewModels()
@@ -68,11 +93,13 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        HighRefresh.apply(this)
         setContent { LauncherApp(vm) }
     }
 
     override fun onResume() {
         super.onResume()
+        HighRefresh.apply(this)
         vm.onResume()
     }
 
@@ -90,12 +117,19 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val context = LocalContext.current
     val view = LocalView.current
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    SideEffect { HighRefresh.requestOnView(view) }
 
     val palette by vm.prefs.palette.collectAsStateWithLifecycle()
     val clockStyle by vm.prefs.clockStyle.collectAsStateWithLifecycle()
     val themed by vm.prefs.themedIcons.collectAsStateWithLifecycle()
     val hideNav by vm.prefs.hideNavBar.collectAsStateWithLifecycle()
-    val apps by vm.apps.collectAsStateWithLifecycle()
+    val drawerMode by vm.prefs.drawerMode.collectAsStateWithLifecycle()
+    val edgeEnabled by vm.prefs.edgeBarEnabled.collectAsStateWithLifecycle()
+    val edgeHandle by vm.prefs.edgeHandle.collectAsStateWithLifecycle()
+    val visibleApps by vm.visibleApps.collectAsStateWithLifecycle()
+    val hiddenApps by vm.hiddenApps.collectAsStateWithLifecycle()
+    val groups by vm.groups.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val favoriteKeys = remember(favorites) { favorites.mapTo(HashSet()) { it.key } }
@@ -103,150 +137,312 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val mediaAccess by vm.mediaAccess.collectAsStateWithLifecycle()
     val mic by vm.mic.collectAsStateWithLifecycle()
     val isDefaultHome by vm.isDefaultHome.collectAsStateWithLifecycle()
+    val swipeLeftApp by vm.swipeLeftApp.collectAsStateWithLifecycle()
+    val googleApp by vm.googleApp.collectAsStateWithLifecycle()
+    val shizuku by vm.shizuku.collectAsStateWithLifecycle()
+    val edgeService by vm.edgeService.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
 
-    var drawerOpen by remember { mutableStateOf(false) }
+    // 0 = home, 1 = drawer fully open. Follows the finger while you drag.
+    val drawer = remember { Animatable(0f) }
+    // Sideways swipe: + toward the Google feed (finger moves right), - toward Z-Tune.
+    val side = remember { Animatable(0f) }
+    var sideAnchorY by remember { mutableFloatStateOf(0f) }
+
     var settingsOpen by remember { mutableStateOf(false) }
+    var hiddenOpen by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf<AppInfo?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var pickingSwipeLeft by remember { mutableStateOf(false) }
+    val ledger = remember { LongPressLedger() }
 
-    LaunchedEffect(Unit) { vm.homePressed.collect { drawerOpen = false; settingsOpen = false } }
-    BackHandler(enabled = drawerOpen) { drawerOpen = false }
+    val drawerVisible = drawer.value > 0.001f || drawer.targetValue > 0f
+    val drawerOpen = drawer.targetValue >= 1f
 
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.onResume() }
     val homeRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.onResume() }
 
-    // The navigation bar can be hidden on the home screen only; apps keep their own.
-    DisposableEffect(hideNav, drawerOpen) {
-        val window = (context as ComponentActivity).window
-        val controller = WindowCompat.getInsetsController(window, view)
-        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (hideNav && !drawerOpen) controller.hide(WindowInsetsCompat.Type.navigationBars())
-        else controller.show(WindowInsetsCompat.Type.navigationBars())
-        onDispose { }
-    }
-
-    // Visualizer runs only while the home screen is in front and music is playing.
-    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-    val playing = nowPlaying?.isPlaying == true
-    DisposableEffect(resumed, playing, mic, drawerOpen) {
-        if (resumed && playing && mic && !drawerOpen) vm.bars.start()
-        onDispose { vm.bars.stop() }
-    }
-
-    val launch: (dev.coollauncher.data.AppInfo, androidx.compose.ui.geometry.Rect?) -> Unit = { app, bounds ->
+    val launch: (AppInfo, Rect?) -> Unit = { app, bounds ->
         val (rect, opts) = launchOptions(view, bounds)
         vm.launch(app, rect, opts)
     }
 
     LauncherTheme(palette) {
-        val swipePx = with(LocalDensity.current) { 64.dp.toPx() }
-        val longPressMs = LocalViewConfiguration.current.longPressTimeoutMillis
-        var dragY by remember { mutableFloatStateOf(0f) }
+        val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val density = LocalDensity.current
+            val heightPx = with(density) { maxHeight.toPx() }
+            val widthPx = with(density) { maxWidth.toPx() }
+            val dragRange = heightPx * 0.55f
+            val sideRange = widthPx * 0.32f
+            val flick = with(density) { 650.dp.toPx() }
 
-        Box(
-            Modifier
-                .fillMaxSize()
-                // Swipe up: all apps. Swipe down: notifications.
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures(
-                        onDragStart = { dragY = 0f },
-                        onDragEnd = {
-                            when {
-                                dragY < -swipePx -> drawerOpen = true
-                                dragY > swipePx -> SystemActions.expandNotifications(context)
-                            }
-                            dragY = 0f
-                        },
-                        onDragCancel = { dragY = 0f },
-                    ) { change, dy -> dragY += dy; change.consume() }
+            fun animateDrawer(target: Float, velocityPx: Float = 0f) = scope.launch {
+                drawer.animateTo(target, spring(dampingRatio = 0.86f, stiffness = 380f), initialVelocity = velocityPx / dragRange)
+            }
+
+            fun openSide(forward: Boolean) {
+                val target = if (forward) googleApp else swipeLeftApp
+                scope.launch {
+                    side.animateTo(sign(side.value) * 1.6f, tween(260))
+                    if (forward) {
+                        val intent = context.packageManager.getLaunchIntentForPackage(LauncherViewModel.GOOGLE_APP)
+                        if (intent == null || !SystemActions.start(context, intent)) {
+                            SystemActions.start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")))
+                        }
+                    } else if (target != null) {
+                        launch(target, null)
+                    } else {
+                        Toast.makeText(context, "Stage Z-Tune isn't installed. Choose an app for this swipe.", Toast.LENGTH_LONG).show()
+                        pickingSwipeLeft = true
+                    }
+                    delay(450)
+                    side.snapTo(0f)
                 }
-                // Long-press on empty space: settings. Children that handle the touch win.
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = true)
-                        val released = withTimeoutOrNull(longPressMs) {
-                            var up = false
-                            while (!up) {
-                                val e = awaitPointerEvent()
-                                val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!c.pressed || c.isConsumed) up = true
-                                if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) up = true
-                            }
-                            true
-                        }
-                        if (released == null) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            settingsOpen = true
-                        }
+            }
+
+            val handler = rememberUpdatedState(object : HomeSwipeHandler {
+                var crossed = false
+                var pulledShade = false
+                override fun onVerticalDrag(dy: Float) {
+                    if (dy < 0) scope.launch { drawer.snapTo((-dy / dragRange).coerceIn(0f, 1f)) }
+                    else if (!pulledShade && dy > with(density) { 72.dp.toPx() }) {
+                        pulledShade = true
+                        SystemActions.expandNotifications(context)
                     }
-                },
-        ) {
-            HomeContent(
-                clockStyle = clockStyle,
-                onClockStyle = vm.prefs::setClockStyle,
-                onClockTap = { SystemActions.openAlarms(context) },
-                music = {
-                    val state = when {
-                        !mediaAccess -> MusicState.NoAccess
-                        nowPlaying == null -> MusicState.Idle
-                        else -> MusicState.Playing(nowPlaying!!)
+                }
+                override fun onVerticalEnd(dy: Float, vy: Float) {
+                    val pulled = pulledShade
+                    pulledShade = false
+                    if (dy > 0) {
+                        if (!pulled && (dy > with(density) { 28.dp.toPx() } || vy > flick)) SystemActions.expandNotifications(context)
+                        animateDrawer(0f)
+                        return
                     }
-                    MusicWidget(
-                        state = state,
-                        bars = vm.bars,
-                        onPlayPause = vm.media::playPause,
-                        onNext = vm.media::next,
-                        onPrevious = vm.media::previous,
-                        onOpenPlayer = vm.media::openPlayer,
-                        onGrantAccess = { SystemActions.openMediaAccessSettings(context) },
-                        onOpenAppInfo = { SystemActions.openOwnAppInfo(context) },
-                        onOpenMusicApp = { SystemActions.openMusicApp(context) },
-                    )
-                },
-                favorites = favorites,
-                themed = themed,
-                onLaunch = launch,
-                onRemoveFavorite = vm::toggleFavorite,
-                onAppInfo = vm::openAppInfo,
-                onOpenDrawer = { drawerOpen = true },
+                    val open = vy < -flick || (drawer.value > 0.28f && vy < flick)
+                    animateDrawer(if (open) 1f else 0f, vy * -1f)
+                }
+                override fun onHorizontalStart(anchorY: Float) { sideAnchorY = anchorY; crossed = false }
+                override fun onHorizontalDrag(dx: Float) {
+                    val raw = dx / sideRange
+                    // Resist past the trigger point so it feels like pulling a spring.
+                    val p = if (abs(raw) <= 1f) raw else sign(raw) * (1f + (abs(raw) - 1f) * 0.25f)
+                    scope.launch { side.snapTo(p) }
+                    val nowCrossed = abs(p) >= 1f
+                    if (nowCrossed != crossed) {
+                        crossed = nowCrossed
+                        haptics.performHapticFeedback(if (nowCrossed) HapticFeedbackType.GestureThresholdActivate else HapticFeedbackType.SegmentFrequentTick)
+                    }
+                }
+                override fun onHorizontalEnd(dx: Float, vx: Float) {
+                    val p = side.value
+                    val go = abs(p) >= 1f || (abs(vx) > flick * 1.4f && abs(p) > 0.3f && sign(vx) == sign(p))
+                    if (go) openSide(forward = p > 0) else scope.launch { side.animateTo(0f, spatial) }
+                }
+            })
+
+            LaunchedEffect(Unit) {
+                vm.homePressed.collect {
+                    settingsOpen = false
+                    hiddenOpen = false
+                    animateDrawer(0f)
+                }
+            }
+            BackHandler(enabled = drawerOpen) { animateDrawer(0f) }
+
+            // The navigation bar can be hidden on the home screen only; apps keep their own.
+            DisposableEffect(hideNav, drawerOpen) {
+                val window = (context as ComponentActivity).window
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (hideNav && !drawerOpen) controller.hide(WindowInsetsCompat.Type.navigationBars())
+                else controller.show(WindowInsetsCompat.Type.navigationBars())
+                onDispose { }
+            }
+
+            // Visualizer runs only while the home screen is in front and music is playing.
+            val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+            val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+            val playing = nowPlaying?.isPlaying == true
+            DisposableEffect(resumed, playing, mic, drawerOpen) {
+                if (resumed && playing && mic && !drawerOpen) vm.bars.start()
+                onDispose { vm.bars.stop() }
+            }
+
+            // ---- Home layer: sinks back and blurs as the drawer rises; leans with side swipes. ----
+            val d = drawer.value
+            val s = side.value.coerceIn(-1.2f, 1.2f)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val sc = 1f - 0.08f * d - 0.03f * abs(s)
+                        scaleX = sc; scaleY = sc
+                        alpha = 1f - 0.75f * d
+                        translationX = s * widthPx * 0.12f
+                        rotationY = -s * 5f
+                        cameraDistance = 14f * density.density
+                    }
+                    .blur((24f * d).dp)
+                    .homeSwipes(enabled = !drawerVisible && !settingsOpen, handler = handler.value)
+                    .emptySpaceLongPress(ledger, enabled = !drawerVisible) { settingsOpen = true },
+            ) {
+                HomeContent(
+                    clockStyle = clockStyle,
+                    onClockStyle = vm.prefs::setClockStyle,
+                    onClockTap = { SystemActions.openAlarms(context) },
+                    music = {
+                        val state = when {
+                            !mediaAccess -> MusicState.NoAccess
+                            nowPlaying == null -> MusicState.Idle
+                            else -> MusicState.Playing(nowPlaying!!)
+                        }
+                        MusicWidget(
+                            state = state,
+                            bars = vm.bars,
+                            onPlayPause = vm.media::playPause,
+                            onNext = vm.media::next,
+                            onPrevious = vm.media::previous,
+                            onOpenPlayer = vm.media::openPlayer,
+                            onSeek = vm.media::seekTo,
+                            onGrantAccess = { SystemActions.openMediaAccessSettings(context) },
+                            onOpenAppInfo = { SystemActions.openOwnAppInfo(context) },
+                            onOpenMusicApp = { SystemActions.openMusicApp(context) },
+                        )
+                    },
+                    favorites = favorites,
+                    themed = themed,
+                    onLaunch = launch,
+                    onRemoveFavorite = vm::toggleFavorite,
+                    onAppInfo = vm::openAppInfo,
+                    onOpenDrawer = { animateDrawer(1f) },
+                    ledger = ledger,
+                )
+            }
+
+            // ---- Edge reveals for sideways swipes. ----
+            SwipeReveal(
+                progress = side.value.coerceAtLeast(0f),
+                fromLeft = true,
+                anchorY = sideAnchorY,
+                label = "Google",
+                icon = googleApp?.native,
+                fallbackIcon = Icons.Rounded.DynamicFeed,
+            )
+            SwipeReveal(
+                progress = (-side.value).coerceAtLeast(0f),
+                fromLeft = false,
+                anchorY = sideAnchorY,
+                label = swipeLeftApp?.label ?: "Stage Z-Tune",
+                icon = swipeLeftApp?.native,
+                fallbackIcon = Icons.Rounded.RocketLaunch,
             )
 
-            AnimatedVisibility(
-                visible = drawerOpen,
-                enter = slideInVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) { it / 3 } +
-                    fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-                exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 3 } +
-                    fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
-            ) {
+            // ---- Drawer layer: rises with the finger. ----
+            if (drawerVisible) {
                 AppDrawer(
-                    apps = apps,
+                    apps = visibleApps,
+                    groups = groups,
+                    mode = drawerMode,
                     loading = loading,
-                    themed = themed,
                     favoriteKeys = favoriteKeys,
-                    onLaunch = { app, bounds -> launch(app, bounds) },
-                    onToggleFavorite = vm::toggleFavorite,
-                    onAppInfo = vm::openAppInfo,
-                    onUninstall = vm::uninstall,
-                    onSearchStore = { SystemActions.searchStore(context, it) },
-                    onClose = { drawerOpen = false },
-                )
-            }
-
-            if (settingsOpen) {
-                SettingsSheet(
-                    state = SettingsState(clockStyle, palette, themed, hideNav, mediaAccess, mic, isDefaultHome),
-                    actions = SettingsActions(
-                        onClockStyle = vm.prefs::setClockStyle,
-                        onPalette = vm.prefs::setPalette,
-                        onThemedIcons = vm.prefs::setThemedIcons,
-                        onHideNavBar = vm.prefs::setHideNavBar,
-                        onGrantMedia = { SystemActions.openMediaAccessSettings(context) },
-                        onRequestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-                        onSetDefaultHome = { homeRoleLauncher.launch(SystemActions.homeRoleIntent(context)) },
-                        onWallpaper = { SystemActions.pickWallpaper(context) },
+                    actions = DrawerActions(
+                        onLaunch = { app, bounds -> launch(app, bounds) },
+                        onToggleFavorite = vm::toggleFavorite,
+                        onAppInfo = vm::openAppInfo,
+                        onUninstall = vm::uninstall,
+                        onHide = vm::hide,
+                        onMoveToGroup = { moving = it },
+                        onRenameGroup = { renaming = it },
+                        onSearchStore = { SystemActions.searchStore(context, it) },
+                        onShowHidden = { hiddenOpen = true },
+                        onMode = vm.prefs::setDrawerMode,
+                        onPullDown = { dy -> scope.launch { drawer.snapTo((drawer.value - dy / dragRange).coerceIn(0f, 1f)) } },
+                        onPullRelease = { vy -> animateDrawer(if (vy > flick || drawer.value < 0.72f) 0f else 1f, -vy) },
                     ),
-                    onDismiss = { settingsOpen = false },
+                    modifier = Modifier.graphicsLayer {
+                        translationY = (1f - d) * heightPx * 0.35f
+                        alpha = (d * 1.6f).coerceIn(0f, 1f)
+                    },
                 )
             }
+        }
+
+        // ---- Sheets and dialogs ----
+        if (settingsOpen) {
+            SettingsSheet(
+                state = SettingsState(
+                    clockStyle, palette, themed, hideNav, mediaAccess, mic, isDefaultHome,
+                    drawerMode, hiddenApps.size, swipeLeftApp, edgeEnabled, edgeService, edgeHandle,
+                    shizuku, Updater.currentVersion, update,
+                ),
+                actions = SettingsActions(
+                    onClockStyle = vm.prefs::setClockStyle,
+                    onPalette = vm.prefs::setPalette,
+                    onThemedIcons = vm.prefs::setThemedIcons,
+                    onHideNavBar = vm.prefs::setHideNavBar,
+                    onGrantMedia = { SystemActions.openMediaAccessSettings(context) },
+                    onRequestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                    onSetDefaultHome = { homeRoleLauncher.launch(SystemActions.homeRoleIntent(context)) },
+                    onWallpaper = { SystemActions.pickWallpaper(context) },
+                    onDrawerMode = vm.prefs::setDrawerMode,
+                    onShowHidden = { hiddenOpen = true },
+                    onPickSwipeLeft = { pickingSwipeLeft = true },
+                    onEdgeEnabled = vm.prefs::setEdgeBarEnabled,
+                    onEdgeHandle = vm.prefs::setEdgeHandle,
+                    onOpenAccessibility = { SystemActions.start(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                    onShizuku = {
+                        when (shizuku) {
+                            ShizukuState.NeedsPermission -> ShizukuTasks.requestPermission()
+                            ShizukuState.NotRunning -> context.packageManager.getLaunchIntentForPackage(ShizukuTasks.SHIZUKU_PACKAGE)
+                                ?.let { SystemActions.start(context, it) }
+                            ShizukuState.NotInstalled -> if (!SystemActions.start(context, Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${ShizukuTasks.SHIZUKU_PACKAGE}")))) {
+                                SystemActions.start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")))
+                            }
+                            ShizukuState.Ready -> Unit
+                        }
+                    },
+                    onCheckUpdates = { vm.checkForUpdates() },
+                    onInstallUpdate = {
+                        when (val u = update) {
+                            is UpdateState.Available -> vm.installUpdate(u.release)
+                            is UpdateState.NeedsPermission -> vm.installUpdate(u.release)
+                            is UpdateState.Failed -> u.release?.let { vm.installUpdate(it) }
+                            else -> Unit
+                        }
+                    },
+                    onInstallPermission = { Updater.openInstallPermission(context) },
+                ),
+                onDismiss = { settingsOpen = false },
+            )
+        }
+        if (hiddenOpen) {
+            HiddenAppsSheet(
+                apps = hiddenApps,
+                onLaunch = { hiddenOpen = false; launch(it, null) },
+                onUnhide = vm::unhide,
+                onDismiss = { hiddenOpen = false },
+            )
+        }
+        moving?.let { app ->
+            MoveToGroupDialog(
+                app = app,
+                current = vm.groupNameOf(app),
+                groups = groups.map { it.name },
+                onMove = { vm.moveToGroup(app, it) },
+                onDismiss = { moving = null },
+            )
+        }
+        renaming?.let { name ->
+            RenameGroupDialog(name, onRename = { vm.renameGroup(name, it) }, onDismiss = { renaming = null })
+        }
+        if (pickingSwipeLeft) {
+            AppPickerDialog(
+                title = "Swipe left opens",
+                apps = visibleApps,
+                onPick = { vm.prefs.setSwipeLeftPackage(it.packageName) },
+                onDismiss = { pickingSwipeLeft = false },
+            )
         }
     }
 }

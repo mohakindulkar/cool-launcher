@@ -12,6 +12,9 @@ import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -25,7 +28,18 @@ import dev.coollauncher.data.ClockStyle
 import dev.coollauncher.data.Palette
 import dev.coollauncher.media.AudioBars
 import dev.coollauncher.media.NowPlaying
+import dev.coollauncher.data.AppGroups
+import dev.coollauncher.data.DrawerMode
+import dev.coollauncher.edge.EdgeItem
+import dev.coollauncher.edge.EdgePanel
+import dev.coollauncher.edge.EdgeUiState
 import dev.coollauncher.ui.drawer.AppDrawer
+import dev.coollauncher.ui.drawer.AppGroup
+import dev.coollauncher.ui.drawer.DrawerActions
+import dev.coollauncher.ui.gestures.LongPressLedger
+import dev.coollauncher.ui.home.SwipeReveal
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.RocketLaunch
 import dev.coollauncher.ui.home.HomeContent
 import dev.coollauncher.ui.music.MusicState
 import dev.coollauncher.ui.music.MusicWidget
@@ -55,13 +69,41 @@ class ScreenshotTest {
         return b
     }
 
-    private fun app(label: String) = AppInfo(
+    /** A stand-in "real" icon: a coloured rounded square with a letter, like a typical app icon. */
+    private fun nativeIcon(label: String): Bitmap {
+        val b = Bitmap.createBitmap(168, 168, Bitmap.Config.ARGB_8888)
+        val hues = intArrayOf(0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFE53935.toInt(), 0xFFFB8C00.toInt(), 0xFF8E24AA.toInt(), 0xFF00ACC1.toInt(), 0xFFFDD835.toInt())
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = hues[(label.hashCode() and 0xffff) % hues.size] }
+        val c = Canvas(b)
+        c.drawRoundRect(android.graphics.RectF(8f, 8f, 160f, 160f), 44f, 44f, bg)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE; textSize = 72f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+        }
+        c.drawText(label.take(1), 84f, 110f, p)
+        return b
+    }
+
+    private fun app(label: String, group: String = AppGroups.OTHER) = AppInfo(
         key = label, label = label,
         component = ComponentName("pkg.$label", "Main"),
         user = Process.myUserHandle(),
         icon = glyph(label.take(1)).asImageBitmap(),
         isAdaptive = true,
         mono = glyph(label.take(1)).asImageBitmap(),
+        native = nativeIcon(label).asImageBitmap(),
+        autoGroup = group,
+    )
+
+    private val noDrawerActions = DrawerActions({ _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+
+    private val drawerApps = mapOf(
+        AppGroups.CHAT to listOf("WhatsApp", "Messages", "Telegram"),
+        AppGroups.SOCIAL to listOf("Instagram", "Reddit"),
+        AppGroups.MUSIC to listOf("Spotify", "YT Music"),
+        AppGroups.VIDEO to listOf("YouTube", "Netflix", "Prime Video"),
+        AppGroups.GAMES to listOf("Stage Z-Tune", "BGMI", "Chess"),
+        AppGroups.WORK to listOf("Gmail", "Calendar", "Drive", "Notion", "Claude"),
+        AppGroups.SYSTEM to listOf("Settings", "Clock", "Files"),
     )
 
     private fun art(): Bitmap {
@@ -98,10 +140,11 @@ class ScreenshotTest {
                     HomeContent(
                         clockStyle = style, onClockStyle = {}, onClockTap = {},
                         music = {
-                            MusicWidget(state, AudioBars(28), {}, {}, {}, {}, {}, {}, {})
+                            MusicWidget(state, AudioBars(28), {}, {}, {}, {}, {}, {}, {}, {})
                         },
                         favorites = favorites.map(::app), themed = true,
                         onLaunch = { _, _ -> }, onRemoveFavorite = {}, onAppInfo = {}, onOpenDrawer = {},
+                        ledger = LongPressLedger(),
                     )
                 }
             }
@@ -113,20 +156,73 @@ class ScreenshotTest {
     @Test fun homeTall() = home(ClockStyle.Tall, MusicState.Playing(playing), "home_tall_playing")
     @Test fun homeDial() = home(ClockStyle.Dial, MusicState.Playing(playing), "home_dial_playing")
     @Test fun homeWide() = home(ClockStyle.Wide, MusicState.Idle, "home_wide_idle")
+    @Test fun homeBubble() = home(ClockStyle.Bubble, MusicState.Playing(playing), "home_bubble_playing")
     @Test fun homeNoAccess() = home(ClockStyle.Tall, MusicState.NoAccess, "home_tall_noaccess")
 
-    @Test fun drawer() {
+    private fun drawer(mode: DrawerMode, name: String) {
         compose.mainClock.autoAdvance = false
+        val apps = drawerApps.flatMap { (g, names) -> names.map { app(it, g) } }.sortedBy { it.label.lowercase() }
+        val groups = drawerApps.map { (g, names) -> AppGroup(g, names.sorted().map { app(it, g) }) }
         compose.setContent {
             LauncherTheme(Palette.Olive) {
-                AppDrawer(
-                    apps = (favorites + listOf("Calendar", "Clock", "Drive", "Files", "Gmail", "Notes", "Photos", "Settings", "Spotify", "Weather", "Wallet", "Contacts")).sorted().map(::app),
-                    loading = false, themed = true, favoriteKeys = emptySet(),
-                    onLaunch = { _, _ -> }, onToggleFavorite = {}, onAppInfo = {}, onUninstall = {}, onSearchStore = {}, onClose = {},
-                )
+                Wallpaper {
+                    AppDrawer(apps, groups, mode, loading = false, favoriteKeys = emptySet(), actions = noDrawerActions)
+                }
             }
         }
         compose.mainClock.advanceTimeBy(800)
-        compose.onRoot().captureRoboImage("../screenshots/drawer.png")
+        compose.onRoot().captureRoboImage("../screenshots/$name.png")
+    }
+
+    @Test fun drawerGroups() = drawer(DrawerMode.Groups, "drawer_groups")
+    @Test fun drawerAtoZ() = drawer(DrawerMode.AtoZ, "drawer_az")
+
+    @Test fun edgeRail() {
+        compose.mainClock.autoAdvance = false
+        val ui = EdgeUiState().apply {
+            anchorY = 1300f
+            items = listOf(EdgeItem("Home", null, null, null)) +
+                listOf("Spotify", "WhatsApp", "Stage Z-Tune", "Chrome", "Instagram").map { EdgeItem(it, nativeIcon(it).asImageBitmap(), null, it) }
+            selected = 2
+            active = true
+        }
+        compose.setContent {
+            Wallpaper {
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).fillMaxHeight().width(260.dp)) { EdgePanel(ui) }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1200)
+        compose.onRoot().captureRoboImage("../screenshots/edge_rail.png")
+    }
+
+    @Test fun edgeBack() {
+        compose.mainClock.autoAdvance = false
+        val ui = EdgeUiState().apply { backAnchorY = 1100f; backProgress = 0.9f }
+        compose.setContent {
+            Wallpaper {
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).fillMaxHeight().width(260.dp)) { EdgePanel(ui) }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(800)
+        compose.onRoot().captureRoboImage("../screenshots/edge_back.png")
+    }
+
+    @Test fun swipeReveal() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LauncherTheme(Palette.Olive) {
+                Wallpaper {
+                    Box(Modifier.fillMaxSize()) {
+                        SwipeReveal(-1.0f, fromLeft = false, anchorY = 1200f, label = "Stage Z-Tune", icon = nativeIcon("Z").asImageBitmap(), fallbackIcon = Icons.Rounded.RocketLaunch)
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(800)
+        compose.onRoot().captureRoboImage("../screenshots/swipe_reveal.png")
     }
 }

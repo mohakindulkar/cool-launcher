@@ -1,72 +1,115 @@
 package dev.coollauncher.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class ClockStyle(val label: String) { Tall("Tall"), Dial("Dial"), Wide("Wide") }
+enum class ClockStyle(val label: String) { Tall("Tall"), Dial("Dial"), Bubble("Bubble"), Wide("Wide") }
 
 enum class Palette(val label: String) { Wallpaper("Wallpaper"), Olive("Olive") }
 
+enum class DrawerMode(val label: String) { Groups("Groups"), AtoZ("A–Z") }
+
+enum class EdgeHandle(val label: String) { Visible("Visible"), Subtle("Subtle"), Hidden("Hidden") }
+
 /** Small, synchronous settings store. Every value is exposed as a StateFlow for Compose. */
 class Prefs(context: Context) {
-    private val sp = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+    private val sp: SharedPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
-    private val _clockStyle = MutableStateFlow(
-        ClockStyle.entries.getOrElse(sp.getInt(KEY_CLOCK, 0)) { ClockStyle.Tall }
-    )
-    val clockStyle: StateFlow<ClockStyle> = _clockStyle.asStateFlow()
+    private inner class Pref<T>(initial: T, private val write: SharedPreferences.Editor.(T) -> Unit) {
+        private val flow = MutableStateFlow(initial)
+        val state: StateFlow<T> = flow.asStateFlow()
+        fun set(value: T) {
+            flow.value = value
+            sp.edit().apply { write(value) }.apply()
+        }
+    }
 
-    private val _palette = MutableStateFlow(
-        Palette.entries.getOrElse(sp.getInt(KEY_PALETTE, 0)) { Palette.Wallpaper }
-    )
-    val palette: StateFlow<Palette> = _palette.asStateFlow()
+    private fun <E : Enum<E>> enumPref(key: String, entries: List<E>, default: E) =
+        Pref(entries.getOrElse(sp.getInt(key, default.ordinal)) { default }) { putInt(key, it.ordinal) }
 
-    private val _themedIcons = MutableStateFlow(sp.getBoolean(KEY_THEMED, true))
-    val themedIcons: StateFlow<Boolean> = _themedIcons.asStateFlow()
+    private fun boolPref(key: String, default: Boolean) =
+        Pref(sp.getBoolean(key, default)) { putBoolean(key, it) }
 
-    private val _hideNavBar = MutableStateFlow(sp.getBoolean(KEY_HIDE_NAV, false))
-    val hideNavBar: StateFlow<Boolean> = _hideNavBar.asStateFlow()
+    private fun stringSetPref(key: String) =
+        Pref(sp.getStringSet(key, emptySet())!!.toSet()) { putStringSet(key, it) }
+
+    /** "a=b" lines; keys and values never contain newlines or '='. */
+    private fun mapPref(key: String) = Pref(
+        sp.getString(key, "")!!.lineSequence().mapNotNull { line ->
+            val i = line.indexOf('=')
+            if (i <= 0) null else line.substring(0, i) to line.substring(i + 1)
+        }.toMap()
+    ) { putString(key, it.entries.joinToString("\n") { (k, v) -> "$k=$v" }) }
+
+    private val clock = enumPref("clock_style_v2", ClockStyle.entries, ClockStyle.Tall)
+    val clockStyle = clock.state
+    fun setClockStyle(v: ClockStyle) = clock.set(v)
+
+    private val palettePref = enumPref("palette", Palette.entries, Palette.Wallpaper)
+    val palette = palettePref.state
+    fun setPalette(v: Palette) = palettePref.set(v)
+
+    private val themed = boolPref("themed_icons", true)
+    val themedIcons = themed.state
+    fun setThemedIcons(v: Boolean) = themed.set(v)
+
+    private val hideNav = boolPref("hide_nav_bar", false)
+    val hideNavBar = hideNav.state
+    fun setHideNavBar(v: Boolean) = hideNav.set(v)
+
+    private val drawer = enumPref("drawer_mode", DrawerMode.entries, DrawerMode.Groups)
+    val drawerMode = drawer.state
+    fun setDrawerMode(v: DrawerMode) = drawer.set(v)
+
+    /** Package names hidden from the drawer. */
+    private val hidden = stringSetPref("hidden_packages")
+    val hiddenPackages = hidden.state
+    fun setHidden(pkg: String, hide: Boolean) =
+        hidden.set(if (hide) hidden.state.value + pkg else hidden.state.value - pkg)
+
+    /** Package name -> group name, set by hand. Wins over the automatic group. */
+    private val groupOverride = mapPref("group_overrides")
+    val groupOverrides = groupOverride.state
+    fun setGroupOverride(pkg: String, group: String) = groupOverride.set(groupOverride.state.value + (pkg to group))
+
+    /** Automatic group name -> the name the user gave it. */
+    private val renames = mapPref("group_renames")
+    val groupRenames = renames.state
+
+    fun renameGroup(from: String, to: String, autoNameOf: (String) -> String?) {
+        val auto = autoNameOf(from) ?: from
+        renames.set(renames.state.value + (auto to to))
+        groupOverride.set(groupOverride.state.value.mapValues { (_, g) -> if (g == from) to else g })
+    }
+
+    /** Package opened by swiping left on the home screen; null = find "Z-Tune" by name. */
+    private val leftApp = Pref(sp.getString("swipe_left_pkg", null)) { putString("swipe_left_pkg", it) }
+    val swipeLeftPackage = leftApp.state
+    fun setSwipeLeftPackage(v: String?) = leftApp.set(v)
+
+    private val edge = boolPref("edge_bar_enabled", true)
+    val edgeBarEnabled = edge.state
+    fun setEdgeBarEnabled(v: Boolean) = edge.set(v)
+
+    private val edgeHandlePref = enumPref("edge_handle", EdgeHandle.entries, EdgeHandle.Subtle)
+    val edgeHandle = edgeHandlePref.state
+    fun setEdgeHandle(v: EdgeHandle) = edgeHandlePref.set(v)
 
     /** null until the first run seeds sensible defaults. */
-    private val _favorites = MutableStateFlow(
+    private val favs = Pref(
         sp.getString(KEY_FAVORITES, null)?.split('\n')?.filter { it.isNotBlank() }
-    )
-    val favorites: StateFlow<List<String>?> = _favorites.asStateFlow()
-
-    fun setClockStyle(style: ClockStyle) {
-        _clockStyle.value = style
-        sp.edit().putInt(KEY_CLOCK, style.ordinal).apply()
-    }
-
-    fun setPalette(palette: Palette) {
-        _palette.value = palette
-        sp.edit().putInt(KEY_PALETTE, palette.ordinal).apply()
-    }
-
-    fun setThemedIcons(on: Boolean) {
-        _themedIcons.value = on
-        sp.edit().putBoolean(KEY_THEMED, on).apply()
-    }
-
-    fun setHideNavBar(on: Boolean) {
-        _hideNavBar.value = on
-        sp.edit().putBoolean(KEY_HIDE_NAV, on).apply()
-    }
-
-    fun setFavorites(keys: List<String>) {
-        val trimmed = keys.distinct().take(MAX_FAVORITES)
-        _favorites.value = trimmed
-        sp.edit().putString(KEY_FAVORITES, trimmed.joinToString("\n")).apply()
-    }
+    ) { putString(KEY_FAVORITES, it?.joinToString("\n")) }
+    val favorites = favs.state
+    fun setFavorites(keys: List<String>) = favs.set(keys.distinct().take(MAX_FAVORITES))
 
     companion object {
         const val MAX_FAVORITES = 10
-        private const val KEY_CLOCK = "clock_style"
-        private const val KEY_PALETTE = "palette"
-        private const val KEY_THEMED = "themed_icons"
-        private const val KEY_HIDE_NAV = "hide_nav_bar"
         private const val KEY_FAVORITES = "favorites"
+
+        /** The edge bar service runs separately from the activity, so it reads the same file. */
+        fun read(context: Context) = Prefs(context.applicationContext)
     }
 }

@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Cool Launcher</string>
+    <string name="edge_bar_name">Cool Launcher edge bar</string>
+    <string name="edge_bar_description">Adds a thin strip on the right edge of the screen. Swipe up on it to go back through your recent apps, swipe down for home, swipe inward for back and hold for recents. It doesn\'t read what\'s on your screen.</string>
 </resources>

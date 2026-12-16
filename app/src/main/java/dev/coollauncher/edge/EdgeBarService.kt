@@ -1,0 +1,335 @@
+package dev.coollauncher.edge
+
+import android.accessibilityservice.AccessibilityService
+import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.ComposeView
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import dev.coollauncher.data.EdgeHandle
+import dev.coollauncher.data.Prefs
+import dev.coollauncher.system.HighRefresh
+import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/** One stop on the edge rail. Index -1 is Home, 0 is the app you're in, 1+ go back in time. */
+data class EdgeItem(val label: String, val icon: ImageBitmap?, val task: RecentTask?, val pkg: String?)
+
+/** Compose-observable state shared between the touch strip and the panel. */
+class EdgeUiState {
+    var active by mutableStateOf(false)
+    var anchorY by mutableFloatStateOf(0f)
+    var items by mutableStateOf(listOf<EdgeItem>())
+    var selected by mutableIntStateOf(0)
+    var backProgress by mutableFloatStateOf(0f)
+    var backAnchorY by mutableFloatStateOf(0f)
+    var usingShizuku by mutableStateOf(false)
+}
+
+class EdgeBarService : AccessibilityService() {
+    private lateinit var wm: WindowManager
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    private val owner = OverlayOwner()
+    val ui = EdgeUiState()
+
+    private var handleView: HandleView? = null
+    private var handleParams: WindowManager.LayoutParams? = null
+    private var panelView: ComposeView? = null
+    private var screenLocked = false
+
+    /** Foreground apps in the order you used them, from window changes. Used when Shizuku is off. */
+    private val mru = ArrayDeque<String>()
+    private val iconCache = HashMap<String, ImageBitmap?>()
+    private val labelCache = HashMap<String, String>()
+    private val launchable = HashMap<String, Boolean>()
+
+    private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshHandle() }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            screenLocked = i.action == Intent.ACTION_SCREEN_OFF
+            refreshHandle()
+        }
+    }
+
+    override fun onServiceConnected() {
+        wm = getSystemService(WindowManager::class.java)
+        owner.start()
+        addPanel()
+        addHandle()
+        prefs.registerOnSharedPreferenceChangeListener(prefListener)
+        registerReceiver(screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        })
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == "com.android.systemui" || pkg == packageName) {
+            if (pkg == packageName) { mru.remove(pkg) }
+            return
+        }
+        val canLaunch = launchable.getOrPut(pkg) { packageManager.getLaunchIntentForPackage(pkg) != null }
+        if (!canLaunch) return
+        mru.remove(pkg)
+        mru.addFirst(pkg)
+        while (mru.size > 16) mru.removeLast()
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
+        runCatching { unregisterReceiver(screenReceiver) }
+        handleView?.let { runCatching { wm.removeView(it) } }
+        panelView?.let { runCatching { wm.removeView(it) } }
+        owner.stop()
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    private fun dp(v: Float) = v * resources.displayMetrics.density
+
+    private fun addHandle() {
+        val screenH = resources.displayMetrics.heightPixels
+        val params = WindowManager.LayoutParams(
+            dp(20f).toInt(),
+            (screenH * 0.42f).toInt(),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            y = -dp(40f).toInt()
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            HighRefresh.bestModeId(this@EdgeBarService)?.let { preferredDisplayModeId = it }
+        }
+        val view = HandleView(this)
+        handleView = view
+        handleParams = params
+        wm.addView(view, params)
+        refreshHandle()
+    }
+
+    private fun addPanel() {
+        val params = WindowManager.LayoutParams(
+            dp(260f).toInt(),
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.END or Gravity.TOP
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            HighRefresh.bestModeId(this@EdgeBarService)?.let { preferredDisplayModeId = it }
+        }
+        val view = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent { EdgePanel(ui) }
+        }
+        panelView = view
+        wm.addView(view, params)
+        HighRefresh.requestOnView(view)
+    }
+
+    private fun refreshHandle() {
+        val view = handleView ?: return
+        val params = handleParams ?: return
+        val enabled = prefs.getBoolean("edge_bar_enabled", true) && !screenLocked
+        val style = EdgeHandle.entries.getOrElse(prefs.getInt("edge_handle", EdgeHandle.Subtle.ordinal)) { EdgeHandle.Subtle }
+        view.alphaLevel = when (style) { EdgeHandle.Visible -> 0.85f; EdgeHandle.Subtle -> 0.3f; EdgeHandle.Hidden -> 0f }
+        view.visibility = if (enabled) View.VISIBLE else View.GONE
+        params.flags = if (enabled) params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        else params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { wm.updateViewLayout(view, params) }
+        view.invalidate()
+    }
+
+    // ---- Gesture outcomes, called by HandleView ----
+
+    fun beginSwitch(anchorY: Float) {
+        ui.anchorY = anchorY
+        ui.selected = 0
+        ui.items = buildFallbackItems()
+        ui.usingShizuku = false
+        ui.active = true
+        if (ShizukuTasks.state(this) == ShizukuState.Ready) {
+            io.execute {
+                val tasks = runCatching { ShizukuTasks.recentTasks(this) }.getOrNull() ?: return@execute
+                val items = listOf(homeItem()) + tasks.map { t -> EdgeItem(label(t.packageName), icon(t.packageName), t, t.packageName) }
+                main.post {
+                    if (ui.active && tasks.isNotEmpty()) {
+                        ui.items = items
+                        ui.usingShizuku = true
+                    }
+                }
+            }
+        }
+    }
+
+    /** dy < 0 means the finger moved up. Each 46dp is one app. */
+    fun updateSwitch(dy: Float, view: View) {
+        val apps = ui.items.size - 1 // excluding Home
+        val step = dp(46f)
+        val next = (-dy / step).roundToInt().coerceIn(-1, (apps - 1).coerceAtLeast(0))
+        if (next != ui.selected) {
+            ui.selected = next
+            view.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK
+            )
+        }
+    }
+
+    fun commitSwitch() {
+        val sel = ui.selected
+        val item = ui.items.getOrNull(sel + 1)
+        ui.active = false
+        when {
+            sel == -1 -> performGlobalAction(GLOBAL_ACTION_HOME)
+            sel <= 0 || item == null -> Unit
+            item.task != null -> io.execute { ShizukuTasks.switchTo(this, item.task) }
+            item.pkg != null -> packageManager.getLaunchIntentForPackage(item.pkg)?.let {
+                runCatching {
+                    startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+                }
+            }
+        }
+    }
+
+    fun cancelSwitch() { ui.active = false }
+
+    fun updateBack(progress: Float, anchorY: Float) {
+        ui.backAnchorY = anchorY
+        ui.backProgress = progress
+    }
+
+    fun endBack(commit: Boolean) {
+        if (commit) performGlobalAction(GLOBAL_ACTION_BACK)
+        ui.backProgress = 0f
+    }
+
+    fun recents() { performGlobalAction(GLOBAL_ACTION_RECENTS) }
+
+    private fun homeItem() = EdgeItem("Home", null, null, null)
+
+    private fun buildFallbackItems(): List<EdgeItem> =
+        listOf(homeItem()) + mru.map { EdgeItem(label(it), icon(it), null, it) }
+
+    private fun label(pkg: String) = labelCache.getOrPut(pkg) {
+        runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+    }
+
+    private fun icon(pkg: String) = iconCache.getOrPut(pkg) {
+        runCatching {
+            val px = dp(64f).toInt()
+            packageManager.getApplicationIcon(pkg).toBitmap(px, px).asImageBitmap()
+        }.getOrNull()
+    }
+
+    /** The thin touch strip. Draws a small pill so you can find it. */
+    @SuppressLint("ViewConstructor")
+    class HandleView(private val service: EdgeBarService) : View(service) {
+        var alphaLevel = 0.3f
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = runCatching { service.getColor(android.R.color.system_accent1_200) }.getOrDefault(0xFFC3D88A.toInt())
+        }
+        private val slop = ViewConfiguration.get(service).scaledTouchSlop.toFloat()
+        private val holdMs = 420L
+        private var x0 = 0f
+        private var y0 = 0f
+        private var axis = 0 // 0 undecided, 1 vertical, 2 horizontal, 3 held
+        private val hold = Runnable {
+            if (axis == 0) {
+                axis = 3
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                service.recents()
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (alphaLevel <= 0f) return
+            paint.alpha = (alphaLevel * 255).toInt()
+            val w = service.dp(4f)
+            val h = height * 0.3f
+            val left = width - w - service.dp(3f)
+            val top = (height - h) / 2f
+            canvas.drawRoundRect(RectF(left, top, left + w, top + h), w, w, paint)
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    x0 = e.rawX; y0 = e.rawY; axis = 0
+                    postDelayed(hold, holdMs)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - x0
+                    val dy = e.rawY - y0
+                    if (axis == 0 && hypot(dx, dy) > slop) {
+                        removeCallbacks(hold)
+                        axis = if (abs(dy) >= abs(dx)) 1 else 2
+                        if (axis == 1) service.beginSwitch(y0)
+                    }
+                    when (axis) {
+                        1 -> service.updateSwitch(dy, this)
+                        2 -> service.updateBack(((-dx) / service.dp(72f)).coerceIn(0f, 1.2f), y0)
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    removeCallbacks(hold)
+                    when (axis) {
+                        1 -> service.commitSwitch()
+                        2 -> service.endBack(commit = (x0 - e.rawX) > service.dp(56f))
+                    }
+                    axis = 0
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(hold)
+                    if (axis == 1) service.cancelSwitch()
+                    if (axis == 2) service.endBack(commit = false)
+                    axis = 0
+                }
+            }
+            return true
+        }
+    }
+}

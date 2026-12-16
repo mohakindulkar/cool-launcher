@@ -1,0 +1,40 @@
+package dev.coollauncher.ui.gestures
+
+import android.os.SystemClock
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Records long-presses that a child (an app icon) handled, so a parent's
+ * "long-press on empty space" can tell the two apart.
+ */
+class LongPressLedger {
+    @Volatile private var lastChildLongPress = 0L
+    fun childHandled() { lastChildLongPress = SystemClock.uptimeMillis() }
+    fun childHandledRecently() = SystemClock.uptimeMillis() - lastChildLongPress < 400
+}
+
+/** Fires [onLongPress] for a press that stays still and that no child claimed. */
+fun Modifier.emptySpaceLongPress(ledger: LongPressLedger, enabled: Boolean = true, onLongPress: () -> Unit): Modifier =
+    if (!enabled) this else pointerInput(ledger, onLongPress) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+            val stayedDown = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val e = awaitPointerEvent(PointerEventPass.Final)
+                    val c = e.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                    if (!c.pressed) return@withTimeoutOrNull false
+                    if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull false
+                }
+                @Suppress("UNREACHABLE_CODE") false
+            }
+            if (stayedDown != null) return@awaitEachGesture
+            // A child's long-press fires on the same timeout: give it a moment to report.
+            withTimeoutOrNull(90) { awaitPointerEvent(PointerEventPass.Final) }
+            if (!ledger.childHandledRecently()) onLongPress()
+        }
+    }

@@ -1,16 +1,25 @@
 package dev.coollauncher
 
 import android.app.Application
+import android.content.ComponentName
 import android.graphics.Rect
 import android.os.Bundle
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.coollauncher.data.AppGroups
 import dev.coollauncher.data.AppInfo
 import dev.coollauncher.data.AppRepository
 import dev.coollauncher.data.Prefs
+import dev.coollauncher.edge.EdgeBarService
+import dev.coollauncher.edge.ShizukuState
+import dev.coollauncher.edge.ShizukuTasks
 import dev.coollauncher.media.AudioBars
 import dev.coollauncher.media.NowPlayingRepository
 import dev.coollauncher.system.SystemActions
+import dev.coollauncher.ui.drawer.AppGroup
+import dev.coollauncher.update.Release
+import dev.coollauncher.update.Updater
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -22,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import rikka.shizuku.Shizuku
 
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     val prefs = Prefs(app)
@@ -35,10 +45,35 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val _loading = MutableStateFlow(true)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
+    val visibleApps: StateFlow<List<AppInfo>> = combine(_apps, prefs.hiddenPackages) { apps, hidden ->
+        apps.filter { it.packageName !in hidden }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val hiddenApps: StateFlow<List<AppInfo>> = combine(_apps, prefs.hiddenPackages) { apps, hidden ->
+        apps.filter { it.packageName in hidden }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val favorites: StateFlow<List<AppInfo>> = combine(_apps, prefs.favorites) { apps, keys ->
         val byKey = apps.associateBy { it.key }
         keys.orEmpty().mapNotNull { byKey[it] }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val groups: StateFlow<List<AppGroup>> = combine(visibleApps, prefs.groupOverrides, prefs.groupRenames) { apps, overrides, renames ->
+        apps.groupBy { groupOf(it, overrides, renames) }
+            .map { (name, list) -> AppGroup(name, list.sortedBy { it.label.lowercase() }) }
+            .sortedWith(compareBy({ rank(it.name, renames) }, { it.name.lowercase() }))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The app the left swipe opens: the one picked in settings, else anything named Z-Tune. */
+    val swipeLeftApp: StateFlow<AppInfo?> = combine(_apps, prefs.swipeLeftPackage) { apps, pkg ->
+        apps.firstOrNull { it.packageName == pkg }
+            ?: apps.firstOrNull { a -> val l = a.label.lowercase().replace(" ", "").replace("-", ""); "ztune" in l }
+            ?: apps.firstOrNull { "ztune" in it.packageName.lowercase().replace(".", "").replace("_", "") }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val googleApp: StateFlow<AppInfo?> = combine(_apps, prefs.hiddenPackages) { apps, _ ->
+        apps.firstOrNull { it.packageName == GOOGLE_APP }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _mediaAccess = MutableStateFlow(SystemActions.hasMediaAccess(app))
     val mediaAccess: StateFlow<Boolean> = _mediaAccess.asStateFlow()
@@ -49,7 +84,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val _isDefaultHome = MutableStateFlow(SystemActions.isDefaultHome(app))
     val isDefaultHome: StateFlow<Boolean> = _isDefaultHome.asStateFlow()
 
-    /** Fires when the home button is pressed while the launcher is already showing. */
+    private val _shizuku = MutableStateFlow(ShizukuTasks.state(app))
+    val shizuku: StateFlow<ShizukuState> = _shizuku.asStateFlow()
+
+    private val _edgeService = MutableStateFlow(isEdgeServiceOn())
+    val edgeService: StateFlow<Boolean> = _edgeService.asStateFlow()
+
+    val update = Updater.state
+
     private val _homePressed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val homePressed = _homePressed.asSharedFlow()
 
@@ -59,9 +101,26 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         scheduleReload()
     }
 
-    init { scheduleReload(immediate = true) }
+    private val shizukuBinder = Shizuku.OnBinderReceivedListener { refreshShizuku() }
+    private val shizukuDead = Shizuku.OnBinderDeadListener { refreshShizuku() }
+    private val shizukuPermission = Shizuku.OnRequestPermissionResultListener { _, _ -> refreshShizuku() }
 
-    /** Package events arrive in bursts during updates: coalesce them. */
+    init {
+        scheduleReload(immediate = true)
+        Shizuku.addBinderReceivedListenerSticky(shizukuBinder)
+        Shizuku.addBinderDeadListener(shizukuDead)
+        Shizuku.addRequestPermissionResultListener(shizukuPermission)
+    }
+
+    private fun refreshShizuku() { _shizuku.value = ShizukuTasks.state(getApplication()) }
+
+    private fun isEdgeServiceOn(): Boolean {
+        val app = getApplication<Application>()
+        val enabled = Settings.Secure.getString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        val me = ComponentName(app, EdgeBarService::class.java)
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+    }
+
     private fun scheduleReload(immediate: Boolean = false) {
         reloadJob?.cancel()
         reloadJob = viewModelScope.launch {
@@ -78,6 +137,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         _mediaAccess.value = SystemActions.hasMediaAccess(app)
         _mic.value = SystemActions.hasMic(app)
         _isDefaultHome.value = SystemActions.isDefaultHome(app)
+        _edgeService.value = isEdgeServiceOn()
+        refreshShizuku()
         media.start()
     }
 
@@ -92,9 +153,45 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         prefs.setFavorites(if (app.key in keys) keys - app.key else keys + app.key)
     }
 
+    fun hide(app: AppInfo) = prefs.setHidden(app.packageName, true)
+    fun unhide(app: AppInfo) = prefs.setHidden(app.packageName, false)
+
+    fun groupNameOf(app: AppInfo): String = groupOf(app, prefs.groupOverrides.value, prefs.groupRenames.value)
+
+    fun moveToGroup(app: AppInfo, group: String) = prefs.setGroupOverride(app.packageName, group)
+
+    fun renameGroup(from: String, to: String) = prefs.renameGroup(from, to) { shown ->
+        prefs.groupRenames.value.entries.firstOrNull { it.value == shown }?.key
+            ?: AppGroups.order.firstOrNull { it == shown }
+    }
+
+    fun checkForUpdates() = viewModelScope.launch { Updater.check() }
+    fun installUpdate(release: Release) = viewModelScope.launch { Updater.downloadAndInstall(getApplication(), release) }
+
     override fun onCleared() {
         repo.unregister(packageCallback)
+        Shizuku.removeBinderReceivedListener(shizukuBinder)
+        Shizuku.removeBinderDeadListener(shizukuDead)
+        Shizuku.removeRequestPermissionResultListener(shizukuPermission)
         media.stop()
         bars.stop()
+    }
+
+    companion object {
+        const val GOOGLE_APP = "com.google.android.googlequicksearchbox"
+
+        private fun groupOf(app: AppInfo, overrides: Map<String, String>, renames: Map<String, String>): String =
+            overrides[app.packageName] ?: renames[app.autoGroup] ?: app.autoGroup
+
+        /** Built-in groups keep their order even when renamed; new groups go after them. */
+        private fun rank(name: String, renames: Map<String, String>): Int {
+            val auto = renames.entries.firstOrNull { it.value == name }?.key ?: name
+            val i = AppGroups.order.indexOf(auto)
+            return when {
+                auto == AppGroups.OTHER -> 1000
+                i >= 0 -> i
+                else -> 500
+            }
+        }
     }
 }

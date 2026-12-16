@@ -93,6 +93,8 @@ class NowPlayingRepository(private val context: Context) {
         else c.transportControls.play()
     }
 
+    fun seekTo(positionMs: Long) { current?.transportControls?.seekTo(positionMs.coerceAtLeast(0)) }
+
     fun next() { current?.transportControls?.skipToNext() }
     fun previous() { current?.transportControls?.skipToPrevious() }
 

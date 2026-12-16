@@ -35,6 +35,10 @@ data class AppInfo(
     val isAdaptive: Boolean,
     /** The app's themed (monochrome) glyph, when it provides one. */
     val mono: ImageBitmap?,
+    /** The icon exactly as the app ships it, in the system's icon shape. */
+    val native: ImageBitmap = icon,
+    /** Group picked automatically; the user can override it. */
+    val autoGroup: String = AppGroups.OTHER,
 ) {
     val packageName: String get() = component.packageName
 }
@@ -124,14 +128,17 @@ class AppRepository(private val context: Context) {
         val adaptive = drawable as? AdaptiveIconDrawable
         val icon = if (adaptive != null) renderAdaptive(adaptive) else renderPlain(drawable)
         val mono = adaptive?.monochrome?.let { renderLayer(it) }
+        val label = info.label?.toString()?.trim().orEmpty().ifEmpty { info.componentName.packageName }
         return AppInfo(
             key = key,
-            label = info.label?.toString()?.trim().orEmpty().ifEmpty { info.componentName.packageName },
+            label = label,
             component = info.componentName,
             user = info.user,
             icon = icon.asImageBitmap(),
             isAdaptive = adaptive != null,
             mono = mono?.asImageBitmap(),
+            native = if (adaptive != null) renderPlain(drawable).asImageBitmap() else icon.asImageBitmap(),
+            autoGroup = AppGroups.classify(info.componentName.packageName, label, info.applicationInfo.category),
         )
     }
 
