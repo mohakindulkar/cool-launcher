@@ -17,6 +17,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
@@ -60,6 +61,9 @@ class EdgeUiState {
     var hint by mutableStateOf<String?>(null)
 }
 
+/** How far you pull in before Back will fire on release. */
+private const val BACK_ARM_DP = 44f
+
 class EdgeBarService : AccessibilityService() {
     private lateinit var wm: WindowManager
     private val main = Handler(Looper.getMainLooper())
@@ -89,7 +93,13 @@ class EdgeBarService : AccessibilityService() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            screenLocked = i.action == Intent.ACTION_SCREEN_OFF
+            // Screen on without a lock screen (no lock, or Smart Lock) never sends USER_PRESENT,
+            // which used to leave the strips switched off; ask the keyguard instead.
+            screenLocked = when (i.action) {
+                Intent.ACTION_SCREEN_OFF -> true
+                Intent.ACTION_USER_PRESENT -> false
+                else -> getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+            }
             refreshHandle()
         }
     }
@@ -117,6 +127,7 @@ class EdgeBarService : AccessibilityService() {
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
         registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         })
     }
@@ -138,6 +149,10 @@ class EdgeBarService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (screenLocked && getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != true) {
+            screenLocked = false
+            refreshHandle()
+        }
         main.removeCallbacks(refreshTasks)
         main.postDelayed(refreshTasks, 400)
         val pkg = event.packageName?.toString() ?: return
@@ -285,7 +300,7 @@ class EdgeBarService : AccessibilityService() {
         } else {
             ui.items = buildFallbackItems(if (onHome) null else front)
             ui.usingShizuku = false
-            ui.hint = if (ShizukuTasks.state(this) == ShizukuState.Ready) "SHIZUKU: NO ANSWER" else "SHIZUKU OFF: APPS YOU OPENED"
+            ui.hint = if (ShizukuTasks.state(this) == ShizukuState.Ready) "SHIZUKU: NO ANSWER" else "NO SHIZUKU: MAY SHOW CLOSED APPS"
         }
         ui.active = true
         // Refresh in the background; swap in only if the finger hasn't picked anything yet.
@@ -368,7 +383,10 @@ class EdgeBarService : AccessibilityService() {
      * [current] is the app in front, which goes first so slot 0 means "stay here".
      */
     private fun buildFallbackItems(current: String?): List<EdgeItem> {
-        val pkgs = (listOfNotNull(current?.takeIf { it != "com.android.systemui" }) + mru)
+        // Apps you haven't opened for a while have most likely been closed; leave them out.
+        val since = System.currentTimeMillis() - 2 * 3600_000L
+        val recent = mru.filter { (openedAt[it] ?: 0L) >= since }
+        val pkgs = (listOfNotNull(current?.takeIf { it != "com.android.systemui" }) + recent)
             .distinct()
             .filter { it != packageName && launchable.getOrPut(it) { packageManager.getLaunchIntentForPackage(it) != null } }
             .take(8)
@@ -424,55 +442,87 @@ class EdgeBarService : AccessibilityService() {
             canvas.drawRoundRect(RectF(left, top, left + w, top + h), w, w, paint)
         }
 
+        private var velocity: VelocityTracker? = null
+
+        private fun pulled(e: MotionEvent) = if (fromLeft) e.rawX - x0 else x0 - e.rawX
+
+        private fun startBack(e: MotionEvent) {
+            axis = 2
+            if (service.ui.active) service.cancelSwitch()
+            moveBack(e)
+        }
+
+        private fun moveBack(e: MotionEvent) {
+            val pulled = pulled(e)
+            service.updateBack((pulled / service.dp(72f)).coerceIn(0f, 1.2f), y0, fromLeft)
+            // Buzz when Back arms, like the system back gesture; a softer one if you pull back out.
+            val armed = pulled > service.dp(BACK_ARM_DP)
+            if (armed != backArmed) {
+                backArmed = armed
+                performHapticFeedback(
+                    when {
+                        Build.VERSION.SDK_INT >= 34 && armed -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+                        Build.VERSION.SDK_INT >= 34 -> HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
+                        armed -> HapticFeedbackConstants.VIRTUAL_KEY
+                        else -> HapticFeedbackConstants.TEXT_HANDLE_MOVE
+                    }
+                )
+            }
+        }
+
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     x0 = e.rawX; y0 = e.rawY; axis = 0; backArmed = false
+                    velocity?.recycle()
+                    velocity = VelocityTracker.obtain().also { it.addMovement(e) }
                     postDelayed(hold, holdMs)
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    velocity?.addMovement(e)
                     val dx = e.rawX - x0
                     val dy = e.rawY - y0
+                    val inward = if (fromLeft) dx else -dx
                     if (axis == 0 && hypot(dx, dy) > slop) {
                         removeCallbacks(hold)
-                        axis = if (abs(dy) >= abs(dx)) 1 else 2
-                        if (axis == 1) service.beginSwitch(y0, fromLeft)
+                        // Lean towards Back: only a clearly vertical start is an app switch.
+                        if (abs(dy) > abs(dx) * 1.6f || inward < 0) {
+                            axis = 1
+                            service.beginSwitch(y0, fromLeft)
+                        } else {
+                            startBack(e)
+                        }
                     }
                     when (axis) {
-                        1 -> service.updateSwitch(dy, this)
-                        2 -> {
-                            val pulled = if (fromLeft) dx else -dx
-                            service.updateBack((pulled / service.dp(72f)).coerceIn(0f, 1.2f), y0, fromLeft)
-                            // Buzz when Back arms, like the system back gesture; a softer one if you pull back out.
-                            val armed = pulled > service.dp(56f)
-                            if (armed != backArmed) {
-                                backArmed = armed
-                                performHapticFeedback(
-                                    when {
-                                        Build.VERSION.SDK_INT >= 34 && armed -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
-                                        Build.VERSION.SDK_INT >= 34 -> HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
-                                        armed -> HapticFeedbackConstants.VIRTUAL_KEY
-                                        else -> HapticFeedbackConstants.TEXT_HANDLE_MOVE
-                                    }
-                                )
-                            }
+                        1 -> {
+                            // Changed your mind into a sideways swipe before picking an app: it's Back.
+                            if (service.ui.selected == 0 && inward > service.dp(36f) && inward > abs(dy) * 1.2f) startBack(e)
+                            else service.updateSwitch(dy, this)
                         }
+                        2 -> moveBack(e)
                     }
                 }
                 MotionEvent.ACTION_UP -> {
                     removeCallbacks(hold)
+                    velocity?.addMovement(e)
+                    velocity?.computeCurrentVelocity(1000)
+                    val vx = (velocity?.xVelocity ?: 0f).let { if (fromLeft) it else -it }
                     when (axis) {
                         1 -> service.commitSwitch()
-                        2 -> service.endBack(commit = (if (fromLeft) e.rawX - x0 else x0 - e.rawX) > service.dp(56f))
+                        // Back fires past the arm point, or on a quick inward flick.
+                        2 -> service.endBack(commit = pulled(e) > service.dp(BACK_ARM_DP) ||
+                            (pulled(e) > service.dp(20f) && vx > service.dp(500f)))
                     }
                     axis = 0
+                    velocity?.recycle(); velocity = null
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(hold)
                     if (axis == 1) service.cancelSwitch()
                     if (axis == 2) service.endBack(commit = false)
                     axis = 0
+                    velocity?.recycle(); velocity = null
                 }
             }
             return true

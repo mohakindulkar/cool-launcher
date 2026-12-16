@@ -1,9 +1,12 @@
 {
-  "versionCode": 17,
-  "versionName": "0.4.3",
+  "versionCode": 18,
+  "versionName": "0.4.4",
   "sizeBytes": 3481357,
-  "notes": "Edge strips step aside in landscape.",
+  "notes": "More reliable back gesture and switcher.",
   "changes": [
-    "The edge switcher and back strips turn off while the phone is sideways, so games and videos get the whole edge"
+    "Edge strips turn off in landscape",
+    "Back: slightly diagonal swipes count as back, quick flicks count, and it fires sooner",
+    "Edge strips no longer stay off after waking the phone without the lock screen",
+    "Switcher: Shizuku recents work on more system builds; without Shizuku, apps not opened in 2 hours drop out"
   ]
 }

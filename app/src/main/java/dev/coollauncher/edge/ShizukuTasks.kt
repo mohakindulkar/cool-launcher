@@ -54,11 +54,21 @@ object ShizukuTasks {
     fun recentTasks(context: Context, max: Int = 16): List<RecentTask> {
         val tm = taskManager()
         val userId = Process.myUid() / 100_000
-        val method = tm.javaClass.getMethod("getRecentTasks", Int::class.java, Int::class.java, Int::class.java)
+        // Some OEM builds change this method's parameters, so find it by name and shape:
+        // the standard one is (int maxNum, int flags, int userId).
+        val method = tm.javaClass.methods
+            .filter { it.name == "getRecentTasks" && it.parameterTypes.all { p -> p == Int::class.javaPrimitiveType } }
+            .minByOrNull { kotlin.math.abs(it.parameterCount - 3) }
+            ?: error("getRecentTasks not found")
         // 0x0002 = RECENT_IGNORE_UNAVAILABLE
-        val slice = method.invoke(tm, max + 4, 0x0002, userId) ?: return emptyList()
+        val args: Array<Any> = when (method.parameterCount) {
+            3 -> arrayOf(max + 4, 0x0002, userId)
+            2 -> arrayOf(max + 4, 0x0002)
+            else -> Array(method.parameterCount) { i -> if (i == 0) max + 4 else if (i == method.parameterCount - 1) userId else 0x0002 }
+        }
+        val result = method.invoke(tm, *args) ?: return emptyList()
         @Suppress("UNCHECKED_CAST")
-        val list = slice.javaClass.getMethod("getList").invoke(slice) as List<ActivityManager.RecentTaskInfo>
+        val list = (if (result is List<*>) result else result.javaClass.getMethod("getList").invoke(result)) as List<ActivityManager.RecentTaskInfo>
         val home = homePackages(context)
         return list.mapNotNull { info ->
             val component = info.baseActivity ?: info.baseIntent?.component ?: info.topActivity
