@@ -492,7 +492,9 @@ private fun LauncherApp(vm: LauncherViewModel) {
                                 ramPurging = true
                                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                 val started = System.currentTimeMillis()
-                                val r = RamCleaner.clear(context, purgeKeep, purgeForce, nowPlaying?.sessionKey?.substringBefore('|'))
+                                val r = runCatching {
+                                    RamCleaner.clear(context, purgeKeep, purgeForce, nowPlaying?.sessionKey?.substringBefore('|'))
+                                }.getOrElse { dev.coollauncher.system.PurgeResult(0, 0, false) }
                                 // Keep the quickhack on screen long enough to read.
                                 delay((2200L - (System.currentTimeMillis() - started)).coerceAtLeast(0L))
                                 ramPurging = false

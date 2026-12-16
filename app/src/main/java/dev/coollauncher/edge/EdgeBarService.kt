@@ -71,6 +71,11 @@ private const val BACK_ARM_DP = 44f
 private const val EDGE_STRIP_FRACTION = 0.86f
 
 class EdgeBarService : AccessibilityService() {
+    companion object {
+        /** True while Android has the service bound and running (same process as the launcher). */
+        @Volatile var connected = false
+    }
+
     private lateinit var wm: WindowManager
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
@@ -124,6 +129,7 @@ class EdgeBarService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
+        connected = true
         loadMru()
         main.postDelayed(refreshTasks, 1500)
         wm = getSystemService(WindowManager::class.java)
@@ -192,6 +198,7 @@ class EdgeBarService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        connected = false
         runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
         runCatching { unregisterReceiver(screenReceiver) }
         handleView?.let { runCatching { wm.removeView(it) } }

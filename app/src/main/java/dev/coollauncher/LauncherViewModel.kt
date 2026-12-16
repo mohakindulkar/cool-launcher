@@ -114,6 +114,32 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun refreshShizuku() { _shizuku.value = ShizukuTasks.state(getApplication()) }
 
+    private var lastRevive = 0L
+
+    /**
+     * The edge bar is an accessibility service. If its process was killed (an update, vivo's
+     * background cleaner), Android leaves it switched on in Settings but not running. With
+     * Shizuku we switch it off and on, which brings it back; without, Settings shows it as off
+     * so the permissions list asks for it.
+     */
+    private fun reviveEdgeBar() {
+        viewModelScope.launch {
+            delay(2500) // give Android a moment to bind it after the launcher starts
+            if (EdgeBarService.connected || !prefs.edgeBarEnabled.value) return@launch
+            val now = System.currentTimeMillis()
+            if (now - lastRevive < 15_000) return@launch
+            if (ShizukuTasks.state(getApplication()) != ShizukuState.Ready) {
+                _edgeService.value = false // on in Settings but not running: show it as off
+                return@launch
+            }
+            lastRevive = now
+            val me = ComponentName(getApplication<Application>(), EdgeBarService::class.java).flattenToString()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ShizukuTasks.restartAccessibilityService(me) }
+            delay(1500)
+            _edgeService.value = isEdgeServiceOn() && EdgeBarService.connected
+        }
+    }
+
     private fun isEdgeServiceOn(): Boolean {
         val app = getApplication<Application>()
         val enabled = Settings.Secure.getString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
@@ -139,6 +165,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         _isDefaultHome.value = SystemActions.isDefaultHome(app)
         _edgeService.value = isEdgeServiceOn()
         refreshShizuku()
+        reviveEdgeBar()
         media.start()
         // Quiet update check (at most every few hours); a toast says when one is ready.
         viewModelScope.launch {

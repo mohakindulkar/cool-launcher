@@ -22,7 +22,8 @@ data class PurgeResult(val freedBytes: Long, val stopped: Int, val viaShizuku: B
  * Without Shizuku, Android only lets an app stop other apps' cached background processes.
  *
  * Never touched: Cool Launcher, your home app, Shizuku, the keyboard, the music app that's
- * playing, persistent system apps, and anything on your "never clear" list.
+ * playing, apps with an accessibility service on, persistent system apps, and anything on your
+ * "never clear" list.
  */
 object RamCleaner {
     suspend fun clear(
@@ -42,6 +43,9 @@ object RamCleaner {
             add("com.android.systemui")
             addAll(homePackages(context))
             playingPackage?.let(::add)
+            // Stopping an app kills its accessibility service until it's switched on again by hand.
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+                ?.split(':')?.mapNotNull { it.substringBefore('/').takeIf(String::isNotBlank) }?.let(::addAll)
             Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
                 ?.substringBefore('/')?.let(::add)
         }
