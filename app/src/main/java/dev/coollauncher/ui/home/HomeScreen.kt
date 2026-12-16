@@ -4,6 +4,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,12 +107,11 @@ private fun ClockArea(style: ClockStyle, onStyle: (ClockStyle) -> Unit, onTap: (
         },
         label = "clockFace",
         modifier = modifier
-            .clip(MaterialTheme.shapes.extraLarge)
-            .combinedClickable(
-                onClickLabel = "Open alarms",
-                onDoubleClick = { onStyle(ClockStyle.entries[(style.ordinal + 1) % ClockStyle.entries.size]) },
-                onClick = onTap,
-            ),
+            // A single tap does nothing (it kept opening the Clock app by accident);
+            // double-tap flips through the faces.
+            .pointerInput(style) {
+                detectTapGestures(onDoubleTap = { onStyle(ClockStyle.entries[(style.ordinal + 1) % ClockStyle.entries.size]) })
+            },
     ) { face ->
         ClockFace(face, now, Modifier.fillMaxSize())
     }

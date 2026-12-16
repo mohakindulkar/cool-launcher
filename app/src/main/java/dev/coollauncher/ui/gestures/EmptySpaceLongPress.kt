@@ -16,6 +16,28 @@ class LongPressLedger {
     @Volatile private var lastChildLongPress = 0L
     fun childHandled() { lastChildLongPress = SystemClock.uptimeMillis() }
     fun childHandledRecently() = SystemClock.uptimeMillis() - lastChildLongPress < 400
+
+    /** True while a finger is down on a control that wants sideways drags (the seek bar). */
+    @Volatile var horizontalClaimed = false
+}
+
+/** The home screen's ledger, for controls deep inside widgets. */
+val LocalLedger = androidx.compose.runtime.staticCompositionLocalOf { LongPressLedger() }
+
+/** Marks this element as owning sideways drags, so home swipes leave them alone. */
+fun Modifier.claimsHorizontalSwipes(ledger: LongPressLedger): Modifier = pointerInput(ledger) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        ledger.horizontalClaimed = true
+        try {
+            while (true) {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                if (e.changes.none { it.pressed }) break
+            }
+        } finally {
+            ledger.horizontalClaimed = false
+        }
+    }
 }
 
 /** Fires [onLongPress] for a press that stays still and that no child claimed. */

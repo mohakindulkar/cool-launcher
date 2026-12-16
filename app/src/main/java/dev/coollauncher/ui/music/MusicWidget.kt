@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.pointer.pointerInput
+import dev.coollauncher.ui.gestures.claimsHorizontalSwipes
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
@@ -248,6 +249,7 @@ private fun SeekBar(now: NowPlaying, onSeek: (Long) -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .height(36.dp)
+                .claimsHorizontalSwipes(dev.coollauncher.ui.gestures.LocalLedger.current)
                 .pointerInput(now.durationMs) {
                     detectTapGestures { pos ->
                         onSeek((pos.x / size.width).coerceIn(0f, 1f).times(now.durationMs).toLong())
@@ -297,7 +299,7 @@ private fun SeekBar(now: NowPlaying, onSeek: (Long) -> Unit) {
     }
 }
 
-private fun formatTime(ms: Long): String {
+internal fun formatTime(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
     val h = total / 3600
     val m = (total % 3600) / 60

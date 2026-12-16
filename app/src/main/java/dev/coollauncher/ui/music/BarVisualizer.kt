@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import dev.coollauncher.media.AudioBars
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.dp
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -32,10 +34,16 @@ fun BarVisualizer(
     low: Color,
     high: Color,
     modifier: Modifier = Modifier,
+    /** > 0 draws each bar as a stack of this many LED cells (the Neon look). */
+    segments: Int = 0,
+    /** Colour of the peak-hold cell in segmented mode. */
+    peak: Color = high,
+    off: Color = Color.Transparent,
 ) {
     val n = source.bandCount
     val shown = remember(n) { FloatArray(n) { RESTING } }
     val target = remember(n) { FloatArray(n) }
+    val peaks = remember(n) { FloatArray(n) }
     var frame by remember { mutableLongStateOf(0L) }
     val playing by rememberUpdatedState(isPlaying)
 
@@ -57,6 +65,8 @@ fun BarVisualizer(
                     val k = if (goal > shown[i]) 0.55f else 0.14f
                     shown[i] += (goal - shown[i]) * k
                     if (abs(goal - shown[i]) > 0.002f) moving = true
+                    peaks[i] = if (shown[i] > peaks[i]) shown[i] else (peaks[i] - 0.006f).coerceAtLeast(shown[i])
+                    if (peaks[i] - shown[i] > 0.002f) moving = true
                 }
                 settledFrames = if (moving) 0 else settledFrames + 1
                 // Stop redrawing once paused bars have settled.
@@ -67,6 +77,27 @@ fun BarVisualizer(
 
     Canvas(modifier) {
         frame // read so the canvas redraws every frame we publish
+        if (segments > 0) {
+            val gapX = size.width / n * 0.28f
+            val w = (size.width - gapX * (n - 1)) / n
+            val gapY = 2.dp.toPx()
+            val cellH = (size.height - gapY * (segments - 1)) / segments
+            for (i in 0 until n) {
+                val x = i * (w + gapX)
+                val lit = (shown[i] * segments).roundToInt().coerceIn(1, segments)
+                val pk = (peaks[i] * segments).roundToInt().coerceIn(1, segments)
+                for (k in 0 until segments) {
+                    val y = size.height - (k + 1) * cellH - k * gapY
+                    val c = when {
+                        k == pk - 1 && pk > lit -> peak
+                        k < lit -> lerp(low, high, k.toFloat() / (segments - 1))
+                        else -> off
+                    }
+                    if (c != Color.Transparent) drawRect(c, Offset(x, y), Size(w, cellH))
+                }
+            }
+            return@Canvas
+        }
         val gap = size.width / n * 0.32f
         val barW = (size.width - gap * (n - 1)) / n
         val radius = CornerRadius(barW / 2f, barW / 2f)

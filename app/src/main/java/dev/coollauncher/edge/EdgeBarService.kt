@@ -250,8 +250,14 @@ class EdgeBarService : AccessibilityService() {
 
     private fun homeItem() = EdgeItem("Home", null, null, null)
 
-    private fun buildFallbackItems(): List<EdgeItem> =
-        listOf(homeItem()) + mru.map { EdgeItem(label(it), icon(it), null, it) }
+    private fun buildFallbackItems(): List<EdgeItem> {
+        // Usage access knows about apps opened before this service started; merge it in after
+        // what we saw ourselves, which is more current.
+        val fromUsage = runCatching { dev.coollauncher.system.Permissions.recentPackages(this) }.getOrDefault(emptyList())
+        val homes = setOf(packageName)
+        val pkgs = (mru + fromUsage).distinct().filter { it !in homes }.take(14)
+        return listOf(homeItem()) + pkgs.map { EdgeItem(label(it), icon(it), null, it) }
+    }
 
     private fun label(pkg: String) = labelCache.getOrPut(pkg) {
         runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)

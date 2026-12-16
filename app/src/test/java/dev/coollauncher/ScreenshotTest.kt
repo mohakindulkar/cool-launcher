@@ -30,6 +30,12 @@ import dev.coollauncher.media.AudioBars
 import dev.coollauncher.media.NowPlaying
 import dev.coollauncher.data.AppGroups
 import dev.coollauncher.data.DrawerMode
+import dev.coollauncher.data.Look
+import dev.coollauncher.data.Accent
+import dev.coollauncher.data.NeonClock
+import dev.coollauncher.ui.neon.MusicCallbacks
+import dev.coollauncher.ui.neon.NeonHome
+import dev.coollauncher.ui.neon.NeonTheme
 import dev.coollauncher.edge.EdgeItem
 import dev.coollauncher.edge.EdgePanel
 import dev.coollauncher.edge.EdgeUiState
@@ -159,20 +165,47 @@ class ScreenshotTest {
     @Test fun homeBubble() = home(ClockStyle.Bubble, MusicState.Playing(playing), "home_bubble_playing")
     @Test fun homeNoAccess() = home(ClockStyle.Tall, MusicState.NoAccess, "home_tall_noaccess")
 
-    private fun drawer(mode: DrawerMode, name: String) {
+    private fun drawer(mode: DrawerMode, name: String, look: Look = Look.Expressive) {
         compose.mainClock.autoAdvance = false
         val apps = drawerApps.flatMap { (g, names) -> names.map { app(it, g) } }.sortedBy { it.label.lowercase() }
         val groups = drawerApps.map { (g, names) -> AppGroup(g, names.sorted().map { app(it, g) }) }
+        val pinned = listOf("WhatsApp", "Instagram", "YouTube", "Spotify").map { app(it) }
         compose.setContent {
-            LauncherTheme(Palette.Olive) {
+            val body: @Composable () -> Unit = {
                 Wallpaper {
-                    AppDrawer(apps, groups, mode, loading = false, favoriteKeys = emptySet(), actions = noDrawerActions)
+                    AppDrawer(apps, groups, mode, loading = false, favoriteKeys = emptySet(), actions = noDrawerActions,
+                        pinned = pinned, look = look)
+                }
+            }
+            if (look == Look.Neon) NeonTheme(Accent.Acid, body) else LauncherTheme(Palette.Olive, body)
+        }
+        compose.mainClock.advanceTimeBy(1500)
+        compose.onRoot().captureRoboImage("../screenshots/$name.png")
+    }
+
+    private fun neonHome(face: NeonClock, state: MusicState, name: String, accent: Accent = Accent.Acid) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            NeonTheme(accent) {
+                Wallpaper {
+                    NeonHome(
+                        face = face, onFace = {}, music = state, bars = AudioBars(28),
+                        musicCallbacks = MusicCallbacks({}, {}, {}, {}, {}, {}, {}),
+                        favorites = favorites.map(::app), mono = false,
+                        onLaunch = { _, _ -> }, onRemoveFavorite = {}, onAppInfo = {}, onOpenDrawer = {},
+                        bootKey = 0,
+                    )
                 }
             }
         }
-        compose.mainClock.advanceTimeBy(800)
+        compose.mainClock.advanceTimeBy(2000)
         compose.onRoot().captureRoboImage("../screenshots/$name.png")
     }
+
+    @Test fun neonHud() = neonHome(NeonClock.Hud, MusicState.Playing(playing), "neon_hud_playing")
+    @Test fun neonRing() = neonHome(NeonClock.Ring, MusicState.Idle, "neon_ring_idle", Accent.Ice)
+    @Test fun neonStack() = neonHome(NeonClock.Stack, MusicState.NoAccess, "neon_stack_noaccess", Accent.Blood)
+    @Test fun drawerNeon() = drawer(DrawerMode.Groups, "drawer_neon", Look.Neon)
 
     @Test fun drawerGroups() = drawer(DrawerMode.Groups, "drawer_groups")
     @Test fun drawerAtoZ() = drawer(DrawerMode.AtoZ, "drawer_az")

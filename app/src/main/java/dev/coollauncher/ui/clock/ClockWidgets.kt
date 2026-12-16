@@ -94,7 +94,7 @@ fun rememberNow(): LocalDateTime {
     return now
 }
 
-private fun nextAlarmText(context: Context): String? {
+internal fun nextAlarmText(context: Context): String? {
     val info = context.getSystemService(AlarmManager::class.java).nextAlarmClock ?: return null
     val at = LocalDateTime.ofInstant(Instant.ofEpochMilli(info.triggerTime), ZoneId.systemDefault())
     if (at.isAfter(LocalDateTime.now().plusHours(24))) return null
@@ -102,7 +102,7 @@ private fun nextAlarmText(context: Context): String? {
     return at.format(DateTimeFormatter.ofPattern(pattern))
 }
 
-private fun dateText(now: LocalDateTime, skeleton: String): String =
+internal fun dateText(now: LocalDateTime, skeleton: String): String =
     now.format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(Locale.getDefault(), skeleton)))
 
 /** Faint shadow so light digits stay readable on bright wallpapers. */

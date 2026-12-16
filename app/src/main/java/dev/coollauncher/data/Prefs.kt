@@ -12,6 +12,13 @@ enum class Palette(val label: String) { Wallpaper("Wallpaper"), Olive("Olive") }
 
 enum class DrawerMode(val label: String) { Groups("Groups"), AtoZ("A–Z") }
 
+/** The whole launcher's visual language. */
+enum class Look(val label: String) { Expressive("Expressive"), Neon("Neon") }
+
+enum class Accent(val label: String) { Acid("Acid"), Ice("Ice"), Blood("Blood") }
+
+enum class NeonClock(val label: String) { Hud("HUD"), Ring("Ring"), Stack("Stack") }
+
 enum class EdgeHandle(val label: String) { Visible("Visible"), Subtle("Subtle"), Hidden("Hidden") }
 
 /** Small, synchronous settings store. Every value is exposed as a StateFlow for Compose. */
@@ -55,6 +62,26 @@ class Prefs(context: Context) {
     private val themed = boolPref("themed_icons", true)
     val themedIcons = themed.state
     fun setThemedIcons(v: Boolean) = themed.set(v)
+
+    private val lookPref = enumPref("look", Look.entries, Look.Expressive)
+    val look = lookPref.state
+    fun setLook(v: Look) = lookPref.set(v)
+
+    private val accentPref = enumPref("accent", Accent.entries, Accent.Acid)
+    val accent = accentPref.state
+    fun setAccent(v: Accent) = accentPref.set(v)
+
+    private val neonClockPref = enumPref("neon_clock", NeonClock.entries, NeonClock.Hud)
+    val neonClock = neonClockPref.state
+    fun setNeonClock(v: NeonClock) = neonClockPref.set(v)
+
+    private val monoIcons = boolPref("mono_icons", false)
+    val monochromeIcons = monoIcons.state
+    fun setMonochromeIcons(v: Boolean) = monoIcons.set(v)
+
+    private val permIntro = boolPref("perm_intro_shown", false)
+    val permissionsIntroShown = permIntro.state
+    fun setPermissionsIntroShown() = permIntro.set(true)
 
     private val hideNav = boolPref("hide_nav_bar", false)
     val hideNavBar = hideNav.state

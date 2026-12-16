@@ -62,6 +62,11 @@ data class SettingsState(
     val shizuku: ShizukuState,
     val version: String,
     val update: UpdateState,
+    val look: dev.coollauncher.data.Look = dev.coollauncher.data.Look.Expressive,
+    val accent: dev.coollauncher.data.Accent = dev.coollauncher.data.Accent.Acid,
+    val neonClock: dev.coollauncher.data.NeonClock = dev.coollauncher.data.NeonClock.Hud,
+    val monoIcons: Boolean = false,
+    val missingPermissions: Int = 0,
 )
 
 class SettingsActions(
@@ -83,6 +88,11 @@ class SettingsActions(
     val onCheckUpdates: () -> Unit,
     val onInstallUpdate: () -> Unit,
     val onInstallPermission: () -> Unit,
+    val onLook: (dev.coollauncher.data.Look) -> Unit = {},
+    val onAccent: (dev.coollauncher.data.Accent) -> Unit = {},
+    val onNeonClock: (dev.coollauncher.data.NeonClock) -> Unit = {},
+    val onMonoIcons: (Boolean) -> Unit = {},
+    val onPermissions: () -> Unit = {},
 )
 
 @Composable
@@ -107,13 +117,35 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
                 ) { Button(onClick = actions.onSetDefaultHome) { Text("Make default") } }
             }
 
+            Item(
+                "Permissions",
+                if (state.missingPermissions == 0) "Everything the launcher can use is allowed."
+                else "${state.missingPermissions} not allowed yet. The edge bar and music panel need some of them.",
+            ) { FilledTonalButton(onClick = actions.onPermissions) { Text("Review") } }
+
+            Label("Look")
+            Choice(dev.coollauncher.data.Look.entries, state.look, { it.label }, actions.onLook)
+            Hint(
+                if (state.look == dev.coollauncher.data.Look.Neon) "Neon: dark HUD panels, cut corners, one bright accent and glitchy motion."
+                else "Expressive: Material 3 shapes and colours from your wallpaper."
+            )
+
             Label("Clock")
-            Choice(ClockStyle.entries, state.clockStyle, { it.label }, actions.onClockStyle)
-            Hint("Double-tap the clock to switch faces. Tap it to open alarms.")
+            if (state.look == dev.coollauncher.data.Look.Neon) {
+                Choice(dev.coollauncher.data.NeonClock.entries, state.neonClock, { it.label }, actions.onNeonClock)
+            } else {
+                Choice(ClockStyle.entries, state.clockStyle, { it.label }, actions.onClockStyle)
+            }
+            Hint("Double-tap the clock to switch faces.")
 
             Label("Colors")
-            Choice(Palette.entries, state.palette, { it.label }, actions.onPalette)
-            Toggle("Themed icons on home", "Tint home screen icons to match your colors, where the app supports it.", state.themedIcons, actions.onThemedIcons)
+            if (state.look == dev.coollauncher.data.Look.Neon) {
+                Choice(dev.coollauncher.data.Accent.entries, state.accent, { it.label }, actions.onAccent)
+            } else {
+                Choice(Palette.entries, state.palette, { it.label }, actions.onPalette)
+            }
+            Toggle("Monochrome app icons", "Show every app icon in greyscale, in the drawer and on home.", state.monoIcons, actions.onMonoIcons)
+            if (state.look == dev.coollauncher.data.Look.Expressive) Toggle("Themed icons on home", "Tint home screen icons to match your colors, where the app supports it.", state.themedIcons, actions.onThemedIcons)
             Toggle(
                 "Hide navigation bar",
                 "Hides the bar on the home screen. Swipe in from the bottom edge to show it briefly.",
@@ -123,7 +155,7 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
 
             Label("App drawer")
             Choice(DrawerMode.entries, state.drawerMode, { it.label }, actions.onDrawerMode)
-            Hint("Groups sort your apps by what they're for. Long-press an app to move it, or a group's name to rename it.")
+            Hint("Groups sort your apps into cards by what they're for. Tap a card's name or its small icons to open it. Long-press an app to move it to another group.")
             Item(
                 "Hidden apps",
                 if (state.hiddenCount == 0) "None. Long-press empty space in the drawer to see them later."

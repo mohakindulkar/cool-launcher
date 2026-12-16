@@ -1,5 +1,18 @@
 package dev.coollauncher
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
+import dev.coollauncher.data.Accent
+import dev.coollauncher.data.Look
+import dev.coollauncher.data.Palette
+import dev.coollauncher.ui.gestures.LocalLedger
+import dev.coollauncher.ui.neon.MusicCallbacks
+import dev.coollauncher.ui.neon.NeonHome
+import dev.coollauncher.ui.neon.NeonTheme
+import dev.coollauncher.ui.settings.Need
+import dev.coollauncher.ui.settings.PermissionCallbacks
+import dev.coollauncher.ui.settings.PermissionsSheet
+import dev.coollauncher.ui.settings.permissionItems
 import android.Manifest
 import android.content.Intent
 import android.graphics.Color
@@ -113,6 +126,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun LookTheme(look: Look, palette: Palette, accent: Accent, content: @Composable () -> Unit) {
+    if (look == Look.Neon) NeonTheme(accent, content) else LauncherTheme(palette, content)
+}
+
+@Composable
 private fun LauncherApp(vm: LauncherViewModel) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -142,6 +160,11 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val shizuku by vm.shizuku.collectAsStateWithLifecycle()
     val edgeService by vm.edgeService.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
+    val look by vm.prefs.look.collectAsStateWithLifecycle()
+    val accent by vm.prefs.accent.collectAsStateWithLifecycle()
+    val neonClock by vm.prefs.neonClock.collectAsStateWithLifecycle()
+    val monoIcons by vm.prefs.monochromeIcons.collectAsStateWithLifecycle()
+    val permIntroShown by vm.prefs.permissionsIntroShown.collectAsStateWithLifecycle()
 
     // 0 = home, 1 = drawer fully open. Follows the finger while you drag.
     val drawer = remember { Animatable(0f) }
@@ -154,6 +177,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
     var moving by remember { mutableStateOf<AppInfo?>(null) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var pickingSwipeLeft by remember { mutableStateOf(false) }
+    var permissionsOpen by remember { mutableStateOf(false) }
+    var bootKey by remember { mutableIntStateOf(0) }
     val ledger = remember { LongPressLedger() }
 
     val drawerVisible = drawer.value > 0.001f || drawer.targetValue > 0f
@@ -167,7 +192,32 @@ private fun LauncherApp(vm: LauncherViewModel) {
         vm.launch(app, rect, opts)
     }
 
-    LauncherTheme(palette) {
+    val permissionCallbacks = PermissionCallbacks(
+        onSetDefaultHome = { homeRoleLauncher.launch(SystemActions.homeRoleIntent(context)) },
+        onRequestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+        onShizuku = {
+            when (shizuku) {
+                ShizukuState.NeedsPermission -> ShizukuTasks.requestPermission()
+                ShizukuState.NotRunning -> context.packageManager.getLaunchIntentForPackage(ShizukuTasks.SHIZUKU_PACKAGE)
+                    ?.let { SystemActions.start(context, it) }
+                ShizukuState.NotInstalled -> if (!SystemActions.start(context, Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${ShizukuTasks.SHIZUKU_PACKAGE}")))) {
+                    SystemActions.start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")))
+                }
+                ShizukuState.Ready -> Unit
+            }
+        },
+    )
+    // First run: walk through the permissions once.
+    LaunchedEffect(permIntroShown) {
+        if (!permIntroShown) {
+            delay(900)
+            permissionsOpen = true
+            vm.prefs.setPermissionsIntroShown()
+        }
+    }
+
+    LookTheme(look, palette, accent) {
+    CompositionLocalProvider(LocalLedger provides ledger) {
         val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
@@ -201,6 +251,9 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 }
             }
 
+            val swipesEnabled = rememberUpdatedState(
+                drawer.targetValue == 0f && drawer.value < 0.02f && !settingsOpen && !hiddenOpen && !permissionsOpen,
+            )
             val handler = rememberUpdatedState(object : HomeSwipeHandler {
                 var crossed = false
                 var pulledShade = false
@@ -243,7 +296,9 @@ private fun LauncherApp(vm: LauncherViewModel) {
 
             LaunchedEffect(Unit) {
                 vm.homePressed.collect {
+                    if (drawer.value < 0.01f && !settingsOpen) bootKey++
                     settingsOpen = false
+                    permissionsOpen = false
                     hiddenOpen = false
                     animateDrawer(0f)
                 }
@@ -269,6 +324,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 onDispose { vm.bars.stop() }
             }
 
+            // One detector over every layer, so a swipe that starts on a widget still counts.
+            Box(Modifier.fillMaxSize().homeSwipes(swipesEnabled, ledger, handler)) {
             // ---- Home layer: sinks back and blurs as the drawer rises; leans with side swipes. ----
             val d = drawer.value
             val s = side.value.coerceIn(-1.2f, 1.2f)
@@ -284,13 +341,41 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         cameraDistance = 14f * density.density
                     }
                     .blur((24f * d).dp)
-                    .homeSwipes(enabled = !drawerVisible && !settingsOpen, handler = handler.value)
                     .emptySpaceLongPress(ledger, enabled = !drawerVisible) { settingsOpen = true },
             ) {
+                val musicState = when {
+                    !mediaAccess -> MusicState.NoAccess
+                    nowPlaying == null -> MusicState.Idle
+                    else -> MusicState.Playing(nowPlaying!!)
+                }
+                if (look == Look.Neon) {
+                    NeonHome(
+                        face = neonClock,
+                        onFace = vm.prefs::setNeonClock,
+                        music = musicState,
+                        bars = vm.bars,
+                        musicCallbacks = MusicCallbacks(
+                            onPlayPause = vm.media::playPause,
+                            onNext = vm.media::next,
+                            onPrevious = vm.media::previous,
+                            onOpenPlayer = vm.media::openPlayer,
+                            onSeek = vm.media::seekTo,
+                            onGrantAccess = { SystemActions.openMediaAccessSettings(context) },
+                            onOpenMusicApp = { SystemActions.openMusicApp(context) },
+                        ),
+                        favorites = favorites,
+                        mono = monoIcons,
+                        onLaunch = launch,
+                        onRemoveFavorite = vm::toggleFavorite,
+                        onAppInfo = vm::openAppInfo,
+                        onOpenDrawer = { animateDrawer(1f) },
+                        bootKey = bootKey,
+                    )
+                } else {
                 HomeContent(
                     clockStyle = clockStyle,
                     onClockStyle = vm.prefs::setClockStyle,
-                    onClockTap = { SystemActions.openAlarms(context) },
+                    onClockTap = {},
                     music = {
                         val state = when {
                             !mediaAccess -> MusicState.NoAccess
@@ -318,6 +403,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onOpenDrawer = { animateDrawer(1f) },
                     ledger = ledger,
                 )
+                }
             }
 
             // ---- Edge reveals for sideways swipes. ----
@@ -346,6 +432,9 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     mode = drawerMode,
                     loading = loading,
                     favoriteKeys = favoriteKeys,
+                    pinned = favorites,
+                    look = look,
+                    mono = monoIcons,
                     actions = DrawerActions(
                         onLaunch = { app, bounds -> launch(app, bounds) },
                         onToggleFavorite = vm::toggleFavorite,
@@ -359,12 +448,14 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         onMode = vm.prefs::setDrawerMode,
                         onPullDown = { dy -> scope.launch { drawer.snapTo((drawer.value - dy / dragRange).coerceIn(0f, 1f)) } },
                         onPullRelease = { vy -> animateDrawer(if (vy > flick || drawer.value < 0.72f) 0f else 1f, -vy) },
+                        onOpenSettings = { settingsOpen = true },
                     ),
                     modifier = Modifier.graphicsLayer {
                         translationY = (1f - d) * heightPx * 0.35f
                         alpha = (d * 1.6f).coerceIn(0f, 1f)
                     },
                 )
+            }
             }
         }
 
@@ -375,6 +466,10 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     clockStyle, palette, themed, hideNav, mediaAccess, mic, isDefaultHome,
                     drawerMode, hiddenApps.size, swipeLeftApp, edgeEnabled, edgeService, edgeHandle,
                     shizuku, Updater.currentVersion, update,
+                    look = look, accent = accent, neonClock = neonClock, monoIcons = monoIcons,
+                    missingPermissions = remember(settingsOpen, isDefaultHome, shizuku) {
+                        permissionItems(context, isDefaultHome, shizuku, permissionCallbacks).count { !it.granted && it.need != Need.Optional }
+                    },
                 ),
                 actions = SettingsActions(
                     onClockStyle = vm.prefs::setClockStyle,
@@ -412,9 +507,17 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         }
                     },
                     onInstallPermission = { Updater.openInstallPermission(context) },
+                    onLook = { vm.prefs.setLook(it); bootKey++ },
+                    onAccent = vm.prefs::setAccent,
+                    onNeonClock = vm.prefs::setNeonClock,
+                    onMonoIcons = vm.prefs::setMonochromeIcons,
+                    onPermissions = { settingsOpen = false; permissionsOpen = true },
                 ),
                 onDismiss = { settingsOpen = false },
             )
+        }
+        if (permissionsOpen) {
+            PermissionsSheet(isDefaultHome, shizuku, permissionCallbacks, onDismiss = { permissionsOpen = false })
         }
         if (hiddenOpen) {
             HiddenAppsSheet(
@@ -444,5 +547,6 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 onDismiss = { pickingSwipeLeft = false },
             )
         }
+    }
     }
 }

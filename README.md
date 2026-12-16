@@ -4,11 +4,29 @@ An Android home screen built with Jetpack Compose and Material 3 Expressive. It 
 big clock faces, a music card with a live bars visualizer, and no bottom tray.
 
 <p>
-  <img src="screenshots/home_tall_playing.png" width="180" alt="Tall clock with music playing">
-  <img src="screenshots/home_bubble_playing.png" width="180" alt="Bubble clock">
-  <img src="screenshots/drawer_groups.png" width="180" alt="App drawer grouped by kind">
-  <img src="screenshots/edge_rail.png" width="180" alt="Edge bar app switcher">
+  <img src="screenshots/home_tall_playing.png" width="180" alt="Expressive look: tall clock with music playing">
+  <img src="screenshots/neon_hud_playing.png" width="180" alt="Neon look: HUD clock with LED music meter">
+  <img src="screenshots/drawer_groups.png" width="180" alt="Drawer with app groups as cards">
+  <img src="screenshots/drawer_neon.png" width="180" alt="Neon drawer">
 </p>
+
+## What's new in 0.3
+
+- **Two looks.** *Expressive* (Material 3, the default) or *Neon*, a dark, minimal HUD style
+  with cut corners and one bright accent (Acid, Ice or Blood). Settings → Look.
+  - Neon home: three clock faces (HUD, Ring, Stack) that glitch when the minute changes, a
+    now-playing panel with an LED-style meter, and a dock.
+- **Swipe up works anywhere.** The swipe detector now covers the whole screen, takes the
+  gesture away from the widget under your finger, and stays alive while the drawer moves.
+- **Tapping the clock does nothing.** Double-tap it to change the face.
+- **Drawer as cards**, two per row, like Nothing OS. Each group card shows three apps and a
+  tile of small icons. Tap the tile or the group's name to open the whole group. Your home
+  apps sit in a card at the top. The ⋮ menu switches to A to Z, opens hidden apps, or opens
+  settings. Hiding an app now tears it into slices that scatter.
+- **Permissions checklist** (shown once on first run, and in Settings). It covers the
+  accessibility service, notification access, usage access, display over other apps, modify
+  system settings, Shizuku, the microphone and installing updates.
+- **Edge bar without Shizuku** now lists your recent apps from usage access.
 
 ## What's new in 0.2
 
@@ -76,4 +94,4 @@ Screenshots are rendered on the JVM with Robolectric and Roborazzi:
 ./gradlew :app:testDebugUnitTest
 ```
 
-Roboto Flex is licensed under the SIL Open Font License; see `licenses/`.
+Roboto Flex, Rajdhani and JetBrains Mono are licensed under the SIL Open Font License; see `licenses/`.

@@ -2,6 +2,7 @@ package dev.coollauncher.ui.gestures
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -19,46 +20,56 @@ interface HomeSwipeHandler {
 }
 
 /**
- * One detector for every home swipe.
+ * One detector for every home swipe, attached to the root of the home screen.
  *
- * It reads events in the Final pass, after children have had them: if a child (the seek bar,
- * a scrolling list) already consumed the move, the home screen leaves the gesture alone.
- * Otherwise it locks to an axis once, follows the finger, and reports the release velocity
- * so a short flick counts as much as a long drag.
+ * It reads the Initial pass, so it sees each move before any widget does. Once the finger
+ * passes touch slop it locks to an axis and consumes every later move: the clock, music
+ * card and icons see a consumed gesture and cancel their tap or long-press, so a swipe that
+ * starts anywhere on the screen works the first time.
+ *
+ * The one exception is a sideways drag on a control that claimed it (the seek bar).
+ *
+ * The modifier is keyed on nothing: [enabled] and [handler] are read live, so the gesture
+ * survives recompositions caused by the drawer it is moving or the clock ticking.
  */
-fun Modifier.homeSwipes(enabled: Boolean, handler: HomeSwipeHandler): Modifier =
-    if (!enabled) this else pointerInput(handler) {
-        val slop = viewConfiguration.touchSlop
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
-            val tracker = VelocityTracker()
-            tracker.addPosition(down.uptimeMillis, down.position)
-            var axis = 0 // 0 undecided, 1 vertical, 2 horizontal
-            var lockAt = Offset.Zero
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Final)
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (axis == 0 && change.isConsumed) return@awaitEachGesture
-                tracker.addPosition(change.uptimeMillis, change.position)
-                val total = change.position - down.position
-                if (!change.pressed) {
-                    val v = tracker.calculateVelocity()
-                    when (axis) {
-                        1 -> handler.onVerticalEnd(total.y - lockAt.y, v.y)
-                        2 -> handler.onHorizontalEnd(total.x - lockAt.x, v.x)
-                    }
-                    break
-                }
-                if (axis == 0 && total.getDistance() > slop) {
-                    axis = if (abs(total.y) >= abs(total.x)) 1 else 2
-                    // Start from the slop point, so the drawer doesn't jump.
-                    lockAt = if (axis == 1) Offset(0f, if (total.y > 0) slop else -slop) else Offset(if (total.x > 0) slop else -slop, 0f)
-                    if (axis == 2) handler.onHorizontalStart(down.position.y)
-                }
+fun Modifier.homeSwipes(
+    enabled: State<Boolean>,
+    ledger: LongPressLedger,
+    handler: State<HomeSwipeHandler>,
+): Modifier = pointerInput(Unit) {
+    val slop = viewConfiguration.touchSlop
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (!enabled.value) return@awaitEachGesture
+        val tracker = VelocityTracker()
+        tracker.addPosition(down.uptimeMillis, down.position)
+        var axis = 0 // 0 undecided, 1 vertical, 2 horizontal
+        var lockAt = Offset.Zero
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            tracker.addPosition(change.uptimeMillis, change.position)
+            val total = change.position - down.position
+            if (!change.pressed) {
+                val v = tracker.calculateVelocity()
                 when (axis) {
-                    1 -> { handler.onVerticalDrag(total.y - lockAt.y); change.consume() }
-                    2 -> { handler.onHorizontalDrag(total.x - lockAt.x); change.consume() }
+                    1 -> { handler.value.onVerticalEnd(total.y - lockAt.y, v.y); change.consume() }
+                    2 -> { handler.value.onHorizontalEnd(total.x - lockAt.x, v.x); change.consume() }
                 }
+                break
+            }
+            if (axis == 0 && total.getDistance() > slop) {
+                val vertical = abs(total.y) >= abs(total.x)
+                if (!vertical && ledger.horizontalClaimed) return@awaitEachGesture
+                axis = if (vertical) 1 else 2
+                // Measure from the slop point, so the drawer doesn't jump.
+                lockAt = if (axis == 1) Offset(0f, if (total.y > 0) slop else -slop) else Offset(if (total.x > 0) slop else -slop, 0f)
+                if (axis == 2) handler.value.onHorizontalStart(down.position.y)
+            }
+            when (axis) {
+                1 -> { handler.value.onVerticalDrag(total.y - lockAt.y); change.consume() }
+                2 -> { handler.value.onHorizontalDrag(total.x - lockAt.x); change.consume() }
             }
         }
     }
+}
