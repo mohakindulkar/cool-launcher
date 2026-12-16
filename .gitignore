@@ -11,4 +11,6 @@ signing/
 *.jks
 *.keystore
 keystore.properties
-dist/
+dist/*
+!dist/version.json
+!dist/CoolLauncher.apk

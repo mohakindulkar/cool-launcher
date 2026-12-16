@@ -140,6 +140,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         _edgeService.value = isEdgeServiceOn()
         refreshShizuku()
         media.start()
+        // Quiet update check (at most every few hours); a toast says when one is ready.
+        viewModelScope.launch {
+            val before = Updater.state.value
+            Updater.check(quiet = true)
+            val now = Updater.state.value
+            if (now is dev.coollauncher.update.UpdateState.Available && before !is dev.coollauncher.update.UpdateState.Available) {
+                android.widget.Toast.makeText(app, "Cool Launcher ${now.release.version} is ready. Settings → Updates", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun onHomePressed() { _homePressed.tryEmit(Unit) }

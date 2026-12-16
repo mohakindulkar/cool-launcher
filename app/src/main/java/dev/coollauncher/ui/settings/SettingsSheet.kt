@@ -237,7 +237,7 @@ private fun UpdateSection(version: String, update: UpdateState, actions: Setting
         label = "update",
     ) { u ->
         when (u) {
-            UpdateState.Idle -> Item("Version $version", "Updates come from this project's GitHub releases.") {
+            UpdateState.Idle -> Item("Version $version", "Updates come straight from this project's GitHub repo.") {
                 FilledTonalButton(onClick = actions.onCheckUpdates) { Text("Check for updates") }
             }
             UpdateState.Checking -> Item("Version $version", "Checking GitHub…") { LoadingIndicator(Modifier.size(40.dp)) }

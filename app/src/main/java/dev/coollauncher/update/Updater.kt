@@ -31,7 +31,11 @@ sealed interface UpdateState {
     data class Failed(val message: String, val release: Release? = null) : UpdateState
 }
 
-/** Checks this repository's GitHub Releases for a newer APK and installs it. */
+/**
+ * Updates the launcher straight from its GitHub repository, like Encore: `dist/version.json`
+ * says what's newest and `dist/CoolLauncher.apk` is the build. Pushing a new APK and manifest
+ * is the whole release process. GitHub Releases are still read as a fallback.
+ */
 object Updater {
     private const val REPO = "mohakindulkar/cool-launcher"
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
@@ -39,13 +43,53 @@ object Updater {
 
     val currentVersion: String get() = BuildConfig.VERSION_NAME
 
-    suspend fun check() {
-        _state.value = UpdateState.Checking
-        _state.value = withContext(Dispatchers.IO) {
+    private const val CONTENTS = "https://api.github.com/repos/$REPO/contents"
+    private var lastCheck = 0L
+
+    /** [quiet]: a background check (at most every few hours) that never shows "Checking…" or errors. */
+    suspend fun check(quiet: Boolean = false) {
+        if (quiet && System.currentTimeMillis() - lastCheck < 3 * 3600_000L) return
+        val now = _state.value
+        if (now is UpdateState.Downloading || now is UpdateState.Installing) return
+        lastCheck = System.currentTimeMillis()
+        if (!quiet) _state.value = UpdateState.Checking
+        val result = withContext(Dispatchers.IO) {
             try {
+                checkRepo() ?: checkReleases()
+            } catch (_: IOException) {
+                UpdateState.Failed("Couldn't reach GitHub. Check your connection and try again.")
+            }
+        }
+        if (!quiet || result is UpdateState.Available) _state.value = result
+    }
+
+    /** dist/version.json in the repo; null if the repo has none. */
+    private fun checkRepo(): UpdateState? {
+        val conn = open("$CONTENTS/dist/version.json")
+        return when (conn.responseCode) {
+            200 -> {
+                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                val code = json.optLong("versionCode")
+                val name = json.optString("versionName")
+                val changes = json.optJSONArray("changes")?.let { a -> List(a.length()) { a.optString(it) } }.orEmpty().filter { it.isNotBlank() }
+                val notes = buildString {
+                    append(json.optString("notes").trim())
+                    changes.forEach { append("\n• ").append(it) }
+                }.trim()
+                if (code > BuildConfig.VERSION_CODE) UpdateState.Available(Release(name, notes, "$CONTENTS/dist/CoolLauncher.apk", json.optLong("sizeBytes")))
+                else UpdateState.UpToDate
+            }
+            404 -> null
+            403, 429 -> UpdateState.Failed("GitHub is limiting update checks right now. Try again in an hour.")
+            else -> UpdateState.Failed("GitHub answered with error ${conn.responseCode}. Try again later.")
+        }
+    }
+
+    private fun checkReleases(): UpdateState {
+        run {
                 val conn = open("https://api.github.com/repos/$REPO/releases/latest")
                 conn.setRequestProperty("Accept", "application/vnd.github+json")
-                when (conn.responseCode) {
+                return when (conn.responseCode) {
                     200 -> {
                         val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
                         val version = json.optString("tag_name").removePrefix("v")
@@ -65,13 +109,10 @@ object Updater {
                             else -> UpdateState.UpToDate
                         }
                     }
-                    404 -> UpdateState.Failed("No releases are published on GitHub yet, so there's nothing to update to.")
+                    404 -> UpdateState.Failed("No update is published yet.")
                     403, 429 -> UpdateState.Failed("GitHub is limiting update checks right now. Try again in an hour.")
                     else -> UpdateState.Failed("GitHub answered with error ${conn.responseCode}. Try again later.")
                 }
-            } catch (_: IOException) {
-                UpdateState.Failed("Couldn't reach GitHub. Check your connection and try again.")
-            }
         }
     }
 
@@ -164,6 +205,8 @@ object Updater {
             readTimeout = 30_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "CoolLauncher-Updater")
+            // The contents API returns the file itself (not JSON metadata) with this.
+            if ("/contents/" in url) setRequestProperty("Accept", "application/vnd.github.raw")
         }
 
     /** "0.10.0" > "0.9.3". Non-numeric parts count as 0. */
