@@ -218,7 +218,7 @@ class ScreenshotTest {
             anchorY = 1300f
             items = listOf(EdgeItem("Home", null, null, null)) +
                 listOf("Spotify", "WhatsApp", "Stage Z-Tune", "Chrome", "Instagram").map { EdgeItem(it, nativeIcon(it).asImageBitmap(), null, it) }
-            selected = 2
+            selected = 2; hint = "OPEN RECENTS ONCE TO SYNC"
             active = true
         }
         compose.setContent {

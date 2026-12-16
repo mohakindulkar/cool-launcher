@@ -54,6 +54,10 @@ class EdgeUiState {
     var backFromLeft by mutableStateOf(false)
     var railFromLeft by mutableStateOf(false)
     var usingShizuku by mutableStateOf(false)
+    /** On the home screen there's no current app, so slot 0 is the most recent app and opens it. */
+    var zeroLaunches by mutableStateOf(false)
+    /** A short note above the rail, e.g. when the list hasn't been synced with Recents yet. */
+    var hint by mutableStateOf<String?>(null)
 }
 
 class EdgeBarService : AccessibilityService() {
@@ -76,7 +80,7 @@ class EdgeBarService : AccessibilityService() {
     private val mru = ArrayDeque<String>()
     /** When each app last came to the front, in elapsedRealtime. */
     private val openedAt = HashMap<String, Long>()
-    private val watcher by lazy { RecentsWatcher(packageManager, packageName, main).also { w -> w.root = { rootInActiveWindow } } }
+    private val watcher by lazy { RecentsWatcher(packageManager, packageName, main, prefs).also { w -> w.root = { rootInActiveWindow } } }
     private val iconCache = HashMap<String, ImageBitmap?>()
     private val labelCache = HashMap<String, String>()
     private val launchable = HashMap<String, Boolean>()
@@ -91,7 +95,21 @@ class EdgeBarService : AccessibilityService() {
         }
     }
 
+    private fun saveMru() {
+        prefs.edit().putString("edge_mru", mru.joinToString(",") { "$it:${openedAt[it] ?: 0L}" }).apply()
+    }
+
+    private fun loadMru() {
+        prefs.getString("edge_mru", null)?.split(',')?.forEach { entry ->
+            val pkg = entry.substringBefore(':')
+            if (pkg.isBlank() || pkg in mru) return@forEach
+            mru.addLast(pkg)
+            openedAt[pkg] = entry.substringAfter(':', "0").toLongOrNull() ?: 0L
+        }
+    }
+
     override fun onServiceConnected() {
+        loadMru()
         wm = getSystemService(WindowManager::class.java)
         owner.start()
         addPanel()
@@ -117,8 +135,9 @@ class EdgeBarService : AccessibilityService() {
         if (!canLaunch) return
         mru.remove(pkg)
         mru.addFirst(pkg)
-        openedAt[pkg] = android.os.SystemClock.elapsedRealtime()
+        openedAt[pkg] = System.currentTimeMillis()
         while (mru.size > 16) mru.removeLast()
+        saveMru()
     }
 
     override fun onInterrupt() = Unit
@@ -230,23 +249,28 @@ class EdgeBarService : AccessibilityService() {
         ui.railFromLeft = fromLeft
         ui.anchorY = anchorY
         ui.selected = 0
-        // On the home screen there's no "current app" to keep: slot 0 means "stay home",
-        // and the first real app is one step up.
-        val onHome = foreground == packageName
-        ui.items = buildFallbackItems().let { if (onHome) it.take(1) + homeItem() + it.drop(1) else it }
+        // Ask the system which window is in front; the last window event can be stale
+        // (a toast, the keyboard, the Recents screen).
+        val front = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull() ?: foreground
+        val onHome = front == packageName
+        ui.zeroLaunches = onHome
+        val (fallback, synced) = buildFallbackItems(if (onHome) null else front)
+        ui.items = fallback
         ui.usingShizuku = false
+        ui.hint = if (synced) null else "OPEN RECENTS ONCE TO SYNC"
         ui.active = true
         if (ShizukuTasks.state(this) == ShizukuState.Ready) {
             io.execute {
                 val tasks = runCatching { ShizukuTasks.recentTasks(this) }.getOrNull() ?: return@execute
                 val taskItems = tasks.map { t -> EdgeItem(label(t.packageName), icon(t.packageName), t, t.packageName) }
-                val items = if (onHome) listOf(homeItem(), homeItem()) + taskItems else listOf(homeItem()) + taskItems
+                val items = listOf(homeItem()) + taskItems
                 main.post {
                     // Swap in the real task list only if the finger hasn't picked anything yet;
                     // otherwise the highlighted slot would suddenly point at a different app.
                     if (ui.active && tasks.isNotEmpty() && ui.selected == 0) {
                         ui.items = items
                         ui.usingShizuku = true
+                        ui.hint = null
                     }
                 }
             }
@@ -273,7 +297,7 @@ class EdgeBarService : AccessibilityService() {
         ui.active = false
         when {
             sel == -1 -> performGlobalAction(GLOBAL_ACTION_HOME)
-            sel <= 0 || item == null -> Unit
+            item == null || (sel == 0 && !ui.zeroLaunches) -> Unit
             item.task != null -> io.execute {
                 if (!ShizukuTasks.switchTo(this, item.task)) main.post { launchPackage(item.task.packageName) }
             }
@@ -308,25 +332,26 @@ class EdgeBarService : AccessibilityService() {
 
     private fun homeItem() = EdgeItem("Home", null, null, null)
 
-    private fun buildFallbackItems(): List<EdgeItem> {
-        // Usage access knows about apps opened before this service started; merge it in after
-        // what we saw ourselves, which is more current.
-        val homes = setOf(packageName)
-        // With usage access, trust only apps whose screens are still alive (closed-from-Recents
-        // apps drop out). Without it, all we have is what this service saw come to the front.
+    /**
+     * The switcher list without Shizuku, and whether it's synced with the real Recents list.
+     * Synced: the apps that had cards the last time Recents was open, plus apps opened since.
+     * Not yet synced: only apps this service has seen on screen.
+     * [current] is the app in front, which goes first so slot 0 means "stay here".
+     */
+    private fun buildFallbackItems(current: String?): Pair<List<EdgeItem>, Boolean> {
         val known = watcher.known
-        val pkgs = if (known != null) {
-            // What the Recents screen showed last time, plus anything opened since, newest first.
+        val raw = if (known != null) {
             val since = watcher.knownAt
             val fresh = mru.filter { (openedAt[it] ?: 0L) > since }
-            val ordered = mru.filter { it in known || it in fresh } + known.filter { it !in mru }
-            ordered
-        } else if (dev.coollauncher.system.Permissions.hasUsageAccess(this)) {
-            runCatching { dev.coollauncher.system.Permissions.recentPackages(this) }.getOrDefault(emptyList())
+            mru.filter { it in known || it in fresh } + known.filter { it !in mru }
         } else {
             mru.toList()
-        }.distinct().filter { it !in homes && launchable.getOrPut(it) { packageManager.getLaunchIntentForPackage(it) != null } }.take(8)
-        return listOf(homeItem()) + pkgs.map { EdgeItem(label(it), icon(it), null, it) }
+        }
+        val pkgs = (listOfNotNull(current?.takeIf { it != "com.android.systemui" }) + raw)
+            .distinct()
+            .filter { it != packageName && launchable.getOrPut(it) { packageManager.getLaunchIntentForPackage(it) != null } }
+            .take(8)
+        return (listOf(homeItem()) + pkgs.map { EdgeItem(label(it), icon(it), null, it) }) to (known != null)
     }
 
     private fun label(pkg: String) = labelCache.getOrPut(pkg) {

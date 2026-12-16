@@ -145,11 +145,21 @@ private fun Rail(ui: EdgeUiState, appear: Float) {
                 }
             }
         }
+        // Shown until the list has been synced with the real Recents list once.
+        ui.hint?.let { hint ->
+            Surface(
+                shape = CircleShape,
+                color = colors.surfaceContainerHighest,
+                contentColor = colors.onSurfaceVariant,
+                modifier = Modifier.align(edge).edgePad(10.dp).offset { IntOffset(0, -34.dp.roundToPx()) },
+            ) {
+                Text(hint, style = MaterialTheme.typography.labelSmall, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+            }
+        }
         // Name of the app under your finger, beside the rail.
         val sel = ui.selected
         val label = when {
             sel == -1 -> "Home"
-            sel == 0 -> "Keep this app"
             else -> ui.items.getOrNull(sel + 1)?.label.orEmpty()
         }
         val row = (n - 2) - sel

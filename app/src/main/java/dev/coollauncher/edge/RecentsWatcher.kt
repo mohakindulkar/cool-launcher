@@ -23,12 +23,13 @@ class RecentsWatcher(
     private val pm: PackageManager,
     private val ownPackage: String,
     private val main: Handler,
+    private val prefs: android.content.SharedPreferences,
 ) {
-    /** Packages with a card in Recents the last time it was on screen, in card order. */
-    var known: List<String>? = null
+    /** Packages with a card in Recents the last time it was on screen, in card order. Kept across restarts. */
+    var known: List<String>? = prefs.getString(KEY, null)?.split(',')?.filter { it.isNotBlank() }
         private set
-    /** When [known] was last confirmed, in elapsedRealtime. */
-    var knownAt = 0L
+    /** When [known] was last confirmed, in wall-clock millis. */
+    var knownAt = prefs.getLong(KEY_AT, 0L)
         private set
 
     private var inRecents = false
@@ -90,7 +91,13 @@ class RecentsWatcher(
 
     private fun commit(list: List<String>) {
         known = list.toList()
-        knownAt = SystemClock.elapsedRealtime()
+        knownAt = System.currentTimeMillis()
+        prefs.edit().putString(KEY, list.joinToString(",")).putLong(KEY_AT, knownAt).apply()
+    }
+
+    private companion object {
+        const val KEY = "recents_known"
+        const val KEY_AT = "recents_known_at"
     }
 
     private fun scanNow() {

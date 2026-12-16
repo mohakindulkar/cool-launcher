@@ -1,10 +1,13 @@
 {
-  "versionCode": 12,
-  "versionName": "0.3.9",
-  "sizeBytes": 3465745,
-  "notes": "Neon sideways-swipe animation; switcher learns your real Recents list.",
+  "versionCode": 13,
+  "versionName": "0.3.10",
+  "sizeBytes": 3465741,
+  "notes": "Switcher fixes.",
   "changes": [
-    "Neon look: swiping to Google or your left-swipe app now shows a cyberpunk jack-in link with a SYNC meter, then tears the screen open",
-    "Switcher: reads app names on the Recents screen whenever you open Recents, so closed apps drop out (open Recents once after updating)"
+    "Removed the \"Keep this app\" label; the first slot now shows the app's name",
+    "On the home screen, the first slot opens your most recent app",
+    "Only apps you actually opened are listed, never background ones",
+    "Until it has seen Recents once, the switcher says OPEN RECENTS ONCE TO SYNC",
+    "Remembers the list across updates and restarts"
   ]
 }
