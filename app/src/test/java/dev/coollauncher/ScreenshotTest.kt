@@ -222,7 +222,7 @@ class ScreenshotTest {
         compose.setContent {
             Wallpaper {
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).fillMaxHeight().width(260.dp)) { EdgePanel(ui) }
+                    EdgePanel(ui)
                 }
             }
         }
@@ -236,7 +236,7 @@ class ScreenshotTest {
         compose.setContent {
             Wallpaper {
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).fillMaxHeight().width(260.dp)) { EdgePanel(ui) }
+                    EdgePanel(ui)
                 }
             }
         }

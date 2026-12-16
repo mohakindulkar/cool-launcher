@@ -354,6 +354,12 @@ private fun LauncherApp(vm: LauncherViewModel) {
             // Visualizer runs only while the home screen is in front and music is playing.
             val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
             val resumed = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+            // Coming back to the home screen from an app replays the boot-in and glitch.
+            var wasResumed by remember { mutableStateOf(true) }
+            LaunchedEffect(resumed) {
+                if (resumed && !wasResumed && drawer.value < 0.01f) bootKey++
+                wasResumed = resumed
+            }
             val playing = nowPlaying?.isPlaying == true
             DisposableEffect(resumed, playing, mic, drawerOpen) {
                 if (resumed && playing && mic && !drawerOpen) vm.bars.start()

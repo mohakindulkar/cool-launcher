@@ -139,15 +139,15 @@ fun NeonHome(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp),
         ) {
             Spacer(Modifier.height(18.dp))
-            Box(Modifier.fillMaxWidth().bootReveal(stagger(boot, 0, 3))) {
+            Glitch(trigger = bootKey, Modifier.fillMaxWidth().bootReveal(stagger(boot, 0, 3)), durationMs = 520) {
                 NeonClockFace(face, onFace)
             }
             Spacer(Modifier.weight(1f))
-            Box(Modifier.bootReveal(stagger(boot, 1, 3))) {
+            Glitch(trigger = bootKey, Modifier.bootReveal(stagger(boot, 1, 3)), durationMs = 440) {
                 NeonMusic(music, bars, musicCallbacks, replay = bootKey)
             }
             Spacer(Modifier.height(18.dp))
-            Box(Modifier.bootReveal(stagger(boot, 2, 3))) {
+            Glitch(trigger = bootKey, Modifier.bootReveal(stagger(boot, 2, 3)), durationMs = 360) {
                 NeonDock(favorites, mono, onLaunch, onRemoveFavorite, onAppInfo)
             }
             SwipeHint(onOpenDrawer)
@@ -188,6 +188,9 @@ private val clockDigits = TextStyle(
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
 )
 
+/** Changes every 20 seconds, so the clock glitches three times a minute (and on every new minute). */
+private fun glitchTick(now: LocalDateTime) = now.minute * 3 + now.second / 20
+
 private fun is24(context: android.content.Context) = android.text.format.DateFormat.is24HourFormat(context)
 
 private fun hm(now: LocalDateTime, h24: Boolean): Pair<String, String> {
@@ -213,7 +216,7 @@ private fun HudClock(now: LocalDateTime) {
             Text(if (is24(context)) "24H" else if (now.hour < 12) "AM" else "PM", style = NeonType.readout, color = c.dim)
         }
         Spacer(Modifier.height(6.dp))
-        Glitch(trigger = now.minute) {
+        Glitch(trigger = glitchTick(now)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(h, style = clockDigits, color = c.accent)
                 Text(":", style = clockDigits, color = if (now.second % 2 == 0) c.accent else c.accent.copy(alpha = 0.2f))
@@ -305,7 +308,7 @@ private fun RingClock(now: LocalDateTime) {
                 val tip = Offset(center.x + cos(a) * (r + 2.dp.toPx()), center.y + sin(a) * (r + 2.dp.toPx()))
                 drawCircle(c.signal, 3.dp.toPx(), tip)
             }
-            Glitch(trigger = now.minute) {
+            Glitch(trigger = glitchTick(now)) {
                 Text("$h:$m", style = clockDigits.copy(fontSize = 56.sp, lineHeight = 52.sp, letterSpacing = 0.sp), color = c.text)
             }
         }
@@ -333,7 +336,7 @@ private fun StackClock(now: LocalDateTime) {
     val alarm = remember(now.minute) { nextAlarmText(context) }
     val big = clockDigits.copy(fontSize = 144.sp, lineHeight = 118.sp, letterSpacing = (-4).sp)
     Row(verticalAlignment = Alignment.Bottom) {
-        Glitch(trigger = now.minute) {
+        Glitch(trigger = glitchTick(now)) {
             Column {
                 Text(h, style = big, color = c.accent)
                 Text(m, style = big.copy(drawStyle = Stroke(width = 5f)), color = c.text)

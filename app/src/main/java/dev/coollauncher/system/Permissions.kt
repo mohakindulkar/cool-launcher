@@ -55,22 +55,28 @@ object Permissions {
         intents.any { SystemActions.start(context, it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
     /**
-     * Apps used most recently, newest first, from usage stats. Needs usage access.
-     * Used by the edge bar when Shizuku isn't available.
+     * Apps you actually opened recently, newest first, from usage events (an app counts only
+     * when one of its screens came to the front, not when it merely ran in the background).
+     * Looks back 8 hours. Needs usage access. Used by the edge bar when Shizuku isn't available.
      */
-    fun recentPackages(context: Context, limit: Int = 12): List<String> {
+    fun recentPackages(context: Context, limit: Int = 8): List<String> {
         if (!hasUsageAccess(context)) return emptyList()
         val usm = context.getSystemService(UsageStatsManager::class.java) ?: return emptyList()
         val now = System.currentTimeMillis()
-        val stats = runCatching { usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 3L * 24 * 3600 * 1000, now) }
-            .getOrNull().orEmpty()
-        return stats.asSequence()
-            .filter { it.lastTimeUsed > 0 && it.packageName != context.packageName }
-            .sortedByDescending { it.lastTimeUsed }
-            .map { it.packageName }
-            .distinct()
+        val events = runCatching { usm.queryEvents(now - 8L * 3600 * 1000, now) }.getOrNull() ?: return emptyList()
+        val homes = context.packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0,
+        ).mapTo(HashSet()) { it.activityInfo.packageName } + context.packageName + "com.android.systemui"
+        val lastSeen = LinkedHashMap<String, Long>()
+        val e = android.app.usage.UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            if (e.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED && e.packageName !in homes) {
+                lastSeen[e.packageName] = e.timeStamp
+            }
+        }
+        return lastSeen.entries.sortedByDescending { it.value }.map { it.key }
             .filter { context.packageManager.getLaunchIntentForPackage(it) != null }
             .take(limit)
-            .toList()
     }
 }

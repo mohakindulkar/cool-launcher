@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -53,10 +54,15 @@ private val SLOT = 46.dp // matches the 46dp finger step, so the chosen app stay
 @Composable
 fun EdgePanel(ui: EdgeUiState) {
     val context = LocalContext.current
-    val palette = remember {
-        Palette.entries.getOrElse(context.getSharedPreferences("launcher", 0).getInt("palette", 0)) { Palette.Wallpaper }
+    val sp = remember { context.getSharedPreferences("launcher", 0) }
+    // Re-read the look each time the rail opens, so a change in settings shows up right away.
+    val palette = remember(ui.active) { Palette.entries.getOrElse(sp.getInt("palette", 0)) { Palette.Wallpaper } }
+    val look = remember(ui.active) { dev.coollauncher.data.Look.entries.getOrElse(sp.getInt("look", 0)) { dev.coollauncher.data.Look.Expressive } }
+    val accent = remember(ui.active) { dev.coollauncher.data.Accent.entries.getOrElse(sp.getInt("accent", 0)) { dev.coollauncher.data.Accent.Acid } }
+    val themed: @Composable (@Composable () -> Unit) -> Unit = { content ->
+        if (look == dev.coollauncher.data.Look.Neon) dev.coollauncher.ui.neon.NeonTheme(accent, content) else LauncherTheme(palette, content)
     }
-    LauncherTheme(palette) {
+    themed {
         Box(Modifier.fillMaxSize()) {
             val appear by animateFloatAsState(
                 if (ui.active) 1f else 0f,
@@ -81,6 +87,9 @@ private fun Rail(ui: EdgeUiState, appear: Float) {
 
     Box(
         Modifier
+            // The overlay window spans the whole screen (the back bubble can be on either side),
+            // so stretch to its width and let the rail align to the right edge.
+            .fillMaxWidth()
             .offset { IntOffset(((1f - appear) * 140.dp.toPx()).roundToInt(), topPx.roundToInt()) }
             .graphicsLayer { alpha = appear.coerceIn(0f, 1f) },
     ) {

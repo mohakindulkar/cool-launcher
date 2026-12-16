@@ -305,7 +305,7 @@ class EdgeBarService : AccessibilityService() {
         // what we saw ourselves, which is more current.
         val fromUsage = runCatching { dev.coollauncher.system.Permissions.recentPackages(this) }.getOrDefault(emptyList())
         val homes = setOf(packageName)
-        val pkgs = (mru + fromUsage).distinct().filter { it !in homes }.take(14)
+        val pkgs = (mru + fromUsage).distinct().filter { it !in homes }.take(8)
         return listOf(homeItem()) + pkgs.map { EdgeItem(label(it), icon(it), null, it) }
     }
 
