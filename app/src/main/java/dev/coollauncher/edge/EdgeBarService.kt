@@ -119,6 +119,7 @@ class EdgeBarService : AccessibilityService() {
 
     override fun onServiceConnected() {
         loadMru()
+        main.postDelayed(refreshTasks, 1500)
         wm = getSystemService(WindowManager::class.java)
         owner.start()
         addPanel()
@@ -134,9 +135,16 @@ class EdgeBarService : AccessibilityService() {
 
     /** The real Recents list from Shizuku, refreshed in the background whenever the screen changes. */
     @Volatile private var shizukuTasks: List<RecentTask>? = null
+    @Volatile private var gestureLimitRaised = false
     private val refreshTasks = Runnable {
         if (ShizukuTasks.state(this) != ShizukuState.Ready) { shizukuTasks = null; return@Runnable }
         io.execute {
+            if (!gestureLimitRaised && ShizukuTasks.raiseGestureExclusionLimit()) {
+                gestureLimitRaised = true
+                prefs.edit().putBoolean("gesture_limit_raised", true).apply()
+                // Re-send the strips' claims now that the system accepts the whole strip.
+                main.post { handleView?.requestLayout(); leftView?.requestLayout() }
+            }
             runCatching { ShizukuTasks.recentTasks(this) }
                 .onSuccess { shizukuTasks = it; prefs.edit().remove("shizuku_error").apply() }
                 .onFailure { e ->

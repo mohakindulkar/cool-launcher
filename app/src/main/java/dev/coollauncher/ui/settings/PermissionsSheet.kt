@@ -89,7 +89,7 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
         "Shizuku",
         (context.getSharedPreferences("launcher", 0).getString("shizuku_error", null)
             ?.let { "Connected, but listing recent apps failed: $it" }
-            ?: "Gives the switcher the system's exact Recents list and resumes the task you left."),
+            ?: "Gives the switcher the system's exact Recents list, and lets back work along the whole edge strip instead of only its middle."),
         Need.Optional, shizuku == ShizukuState.Ready, cb.onShizuku,
     ),
     PermissionItem(

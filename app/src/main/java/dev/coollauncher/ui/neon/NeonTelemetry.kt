@@ -200,21 +200,36 @@ private fun DrawScope.tinted(color: Color, block: DrawScope.() -> Unit) {
     drawContext.canvas.restore()
 }
 
-/** Memory in use as RAM cells, like a deck's RAM: one cell per slice of total memory. */
+/**
+ * Memory in use as RAM cells, like a deck's RAM: one cell per slice of total memory.
+ * Tap it to clear background apps ([onClick]); while [purging] the cells sweep, then
+ * [message] (for example "FREED 1.2 GB") stands in for the readout for a moment.
+ */
 @Composable
-fun RamBar(state: PhoneState, modifier: Modifier = Modifier) {
+fun RamBar(
+    state: PhoneState,
+    modifier: Modifier = Modifier,
+    purging: Boolean = false,
+    message: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
     val c = LocalNeon.current
     val measurer = rememberTextMeasurer()
     val gb = { b: Long -> "%.1f".format(b / 1_073_741_824f) }
+    val sweep by androidx.compose.animation.core.rememberInfiniteTransition(label = "purge").animateFloat(
+        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.LinearEasing)), label = "purgeT",
+    )
     Canvas(
-        modifier.fillMaxWidth().height(22.dp)
-            .semantics { contentDescription = "Memory ${gb(state.ramUsed)} of ${gb(state.ramTotal)} gigabytes in use" },
+        modifier.fillMaxWidth().height(28.dp)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Clear background apps", onClick = onClick) else Modifier)
+            .semantics { contentDescription = "Memory ${gb(state.ramUsed)} of ${gb(state.ramTotal)} gigabytes in use. Tap to clear background apps." },
     ) {
-        val label = measurer.measure("RAM", NeonType.readout.copy(fontSize = 10.sp, color = c.dim))
+        val label = measurer.measure(if (purging) "PURGE" else "RAM", NeonType.readout.copy(fontSize = 10.sp, color = if (purging) c.accent else c.dim))
         drawText(label, topLeft = Offset(0f, (size.height - label.size.height) / 2))
-        val read = measurer.measure("${gb(state.ramUsed)} / ${gb(state.ramTotal)} GB", NeonType.readout.copy(fontSize = 10.sp, color = c.signal))
+        val readText = message ?: "${gb(state.ramUsed)} / ${gb(state.ramTotal)} GB"
+        val read = measurer.measure(readText, NeonType.readout.copy(fontSize = 10.sp, color = if (message != null) c.accent else c.signal))
         drawText(read, topLeft = Offset(size.width - read.size.width, (size.height - read.size.height) / 2))
-        val x0 = label.size.width + 10.dp.toPx()
+        val x0 = 46.dp.toPx()
         val x1 = size.width - read.size.width - 12.dp.toPx()
         val cells = 12
         val gap = 4.dp.toPx()
@@ -222,11 +237,18 @@ fun RamBar(state: PhoneState, modifier: Modifier = Modifier) {
         val ch = 12.dp.toPx()
         val y = (size.height - ch) / 2
         val used = state.ramFraction * cells
+        val head = sweep * (cells + 3)
         for (i in 0 until cells) {
             val x = x0 + i * (cw + gap)
-            val part = (used - i).coerceIn(0f, 1f)
             drawRect(c.signal, Offset(x, y), Size(cw, ch), style = Stroke(1.dp.toPx()))
-            if (part > 0f) drawRect(c.signal.copy(alpha = if (part < 1f) 0.55f else 1f), Offset(x, y), Size(cw, ch))
+            if (purging) {
+                // A bright pulse runs along the cells while memory is cleared.
+                val d = head - i
+                if (d in 0f..3f) drawRect(c.accent.copy(alpha = 1f - d / 3f), Offset(x, y), Size(cw, ch))
+            } else {
+                val part = (used - i).coerceIn(0f, 1f)
+                if (part > 0f) drawRect(c.signal.copy(alpha = if (part < 1f) 0.55f else 1f), Offset(x, y), Size(cw, ch))
+            }
         }
     }
 }

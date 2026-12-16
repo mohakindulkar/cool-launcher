@@ -94,6 +94,33 @@ object ShizukuTasks {
         result >= 0
     }.getOrDefault(false)
 
+    /**
+     * Runs a shell command with Shizuku's rights. Returns its output, or null if it failed.
+     * (Shizuku keeps newProcess private in this version, hence the reflection.)
+     */
+    fun shell(vararg cmd: String): String? = runCatching {
+        val m = Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
+        m.isAccessible = true
+        val p = m.invoke(null, arrayOf("sh", "-c", cmd.joinToString(" ")), null, null) as java.lang.Process
+        val out = p.inputStream.bufferedReader().use { it.readText() }
+        if (p.waitFor() == 0) out.trim() else null
+    }.getOrNull()
+
+    /**
+     * Android only lets an app keep about 200dp of each screen edge away from the system back
+     * gesture; past that, the system's back takes over, which is why the top and bottom of the
+     * strips fell through to Funtouch's gesture. The limit is a system setting that the shell
+     * may change, so with Shizuku we raise it to cover the whole strip.
+     */
+    fun raiseGestureExclusionLimit(): Boolean {
+        val key = "window_manager system_gesture_exclusion_limit_dp"
+        if ((shell("device_config get $key")?.toIntOrNull() ?: 0) >= GESTURE_LIMIT_DP) return true
+        shell("device_config put $key $GESTURE_LIMIT_DP") ?: return false
+        return (shell("device_config get $key")?.toIntOrNull() ?: 0) >= GESTURE_LIMIT_DP
+    }
+
+    private const val GESTURE_LIMIT_DP = 1200
+
     private fun homePackages(context: Context): Set<String> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         return context.packageManager.queryIntentActivities(intent, 0).mapTo(HashSet()) { it.activityInfo.packageName } + context.packageName

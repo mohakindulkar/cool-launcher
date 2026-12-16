@@ -97,6 +97,7 @@ import dev.coollauncher.ui.neon.neonTear
 import dev.coollauncher.ui.neon.TargetLock
 import dev.coollauncher.ui.neon.TARGET_LOCK_MS
 import dev.coollauncher.system.Weather
+import dev.coollauncher.system.RamCleaner
 import dev.coollauncher.system.WeatherNow
 import dev.coollauncher.system.neonModeFor
 import dev.coollauncher.system.rememberPhoneState
@@ -225,6 +226,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
         }
     }
 
+    var ramPurging by remember { mutableStateOf(false) }
+    var ramMessage by remember { mutableStateOf<String?>(null) }
     var weatherAllowed by remember { mutableStateOf(Weather.hasPermission(context)) }
     var weather by remember { mutableStateOf<WeatherNow?>(null) }
     val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { weatherAllowed = it }
@@ -477,6 +480,19 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         canAskWeather = !weatherAllowed,
                         onAllowWeather = { locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
                         showQuickhacks = quickhacks,
+                        ramPurging = ramPurging,
+                        ramMessage = ramMessage,
+                        onClearRam = {
+                            if (!ramPurging) scope.launch {
+                                ramPurging = true
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                val freed = RamCleaner.clear(context)
+                                ramPurging = false
+                                ramMessage = if (freed > 50L shl 20) "FREED %.1f GB".format(freed / 1_073_741_824f) else "ALREADY CLEAN"
+                                delay(2500)
+                                ramMessage = null
+                            }
+                        },
                     )
                 } else {
                 HomeContent(

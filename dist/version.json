@@ -1,12 +1,10 @@
 {
-  "versionCode": 18,
-  "versionName": "0.4.4",
-  "sizeBytes": 3481357,
-  "notes": "More reliable back gesture and switcher.",
+  "versionCode": 19,
+  "versionName": "0.4.5",
+  "sizeBytes": 3497773,
+  "notes": "Back along the whole strip, and a RAM purge.",
   "changes": [
-    "Edge strips turn off in landscape",
-    "Back: slightly diagonal swipes count as back, quick flicks count, and it fires sooner",
-    "Edge strips no longer stay off after waking the phone without the lock screen",
-    "Switcher: Shizuku recents work on more system builds; without Shizuku, apps not opened in 2 hours drop out"
+    "With Shizuku, back works along the full edge strip, not just its middle (raises Android's 200dp edge limit)",
+    "Tap the RAM bar to clear background apps and see how much memory was freed"
   ]
 }

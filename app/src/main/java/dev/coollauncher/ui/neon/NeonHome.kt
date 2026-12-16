@@ -137,6 +137,9 @@ fun NeonHome(
     onAllowWeather: () -> Unit = {},
     showQuickhacks: Boolean = false,
     animateTelemetry: Boolean = true,
+    ramPurging: Boolean = false,
+    ramMessage: String? = null,
+    onClearRam: (() -> Unit)? = null,
 ) {
     val c = LocalNeon.current
     val boot = rememberBoot(bootKey, durationMs = 1100).value
@@ -154,7 +157,7 @@ fun NeonHome(
                 Column {
                     HealthBar(phone, animate = animateTelemetry)
                     Spacer(Modifier.height(6.dp))
-                    RamBar(phone)
+                    RamBar(phone, purging = ramPurging, message = ramMessage, onClick = onClearRam)
                 }
             }
             Spacer(Modifier.height(26.dp))
