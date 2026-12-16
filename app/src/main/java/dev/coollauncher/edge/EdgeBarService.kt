@@ -52,6 +52,7 @@ class EdgeUiState {
     var backProgress by mutableFloatStateOf(0f)
     var backAnchorY by mutableFloatStateOf(0f)
     var backFromLeft by mutableStateOf(false)
+    var railFromLeft by mutableStateOf(false)
     var usingShizuku by mutableStateOf(false)
 }
 
@@ -220,7 +221,8 @@ class EdgeBarService : AccessibilityService() {
 
     // ---- Gesture outcomes, called by HandleView ----
 
-    fun beginSwitch(anchorY: Float) {
+    fun beginSwitch(anchorY: Float, fromLeft: Boolean = false) {
+        ui.railFromLeft = fromLeft
         ui.anchorY = anchorY
         ui.selected = 0
         // On the home screen there's no "current app" to keep: slot 0 means "stay home",
@@ -303,9 +305,14 @@ class EdgeBarService : AccessibilityService() {
     private fun buildFallbackItems(): List<EdgeItem> {
         // Usage access knows about apps opened before this service started; merge it in after
         // what we saw ourselves, which is more current.
-        val fromUsage = runCatching { dev.coollauncher.system.Permissions.recentPackages(this) }.getOrDefault(emptyList())
         val homes = setOf(packageName)
-        val pkgs = (mru + fromUsage).distinct().filter { it !in homes }.take(8)
+        // With usage access, trust only apps whose screens are still alive (closed-from-Recents
+        // apps drop out). Without it, all we have is what this service saw come to the front.
+        val pkgs = if (dev.coollauncher.system.Permissions.hasUsageAccess(this)) {
+            runCatching { dev.coollauncher.system.Permissions.recentPackages(this) }.getOrDefault(emptyList())
+        } else {
+            mru.toList()
+        }.distinct().filter { it !in homes }.take(8)
         return listOf(homeItem()) + pkgs.map { EdgeItem(label(it), icon(it), null, it) }
     }
 
@@ -355,7 +362,7 @@ class EdgeBarService : AccessibilityService() {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     x0 = e.rawX; y0 = e.rawY; axis = 0
-                    if (!fromLeft) postDelayed(hold, holdMs)
+                    postDelayed(hold, holdMs)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - x0
@@ -363,9 +370,7 @@ class EdgeBarService : AccessibilityService() {
                     if (axis == 0 && hypot(dx, dy) > slop) {
                         removeCallbacks(hold)
                         axis = if (abs(dy) >= abs(dx)) 1 else 2
-                        // The left strip only does Back.
-                        if (fromLeft && axis == 1) axis = 4
-                        if (axis == 1) service.beginSwitch(y0)
+                        if (axis == 1) service.beginSwitch(y0, fromLeft)
                     }
                     when (axis) {
                         1 -> service.updateSwitch(dy, this)

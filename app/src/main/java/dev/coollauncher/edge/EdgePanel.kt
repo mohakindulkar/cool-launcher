@@ -89,13 +89,16 @@ private fun Rail(ui: EdgeUiState, appear: Float) {
     // Selection s runs from -1 (Home, bottom) to n-2 (oldest, top). s = 0 sits on the finger.
     val topPx = ui.anchorY - (n - 1.5f) * slotPx
     val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Circle) }
+    val left = ui.railFromLeft
+    val edge = if (left) Alignment.TopStart else Alignment.TopEnd
+    fun Modifier.edgePad(dp: androidx.compose.ui.unit.Dp) = if (left) padding(start = dp) else padding(end = dp)
 
     Box(
         Modifier
             // The overlay window spans the whole screen (the back bubble can be on either side),
             // so stretch to its width and let the rail align to the right edge.
             .fillMaxWidth()
-            .offset { IntOffset(((1f - appear) * 140.dp.toPx()).roundToInt(), topPx.roundToInt()) }
+            .offset { IntOffset(((1f - appear) * 140.dp.toPx() * (if (left) -1 else 1)).roundToInt(), topPx.roundToInt()) }
             .graphicsLayer { alpha = appear.coerceIn(0f, 1f) },
     ) {
         // The rail itself.
@@ -104,12 +107,12 @@ private fun Rail(ui: EdgeUiState, appear: Float) {
             color = colors.surfaceContainerHigh.copy(alpha = 0.96f),
             shadowElevation = 8.dp,
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(end = 10.dp)
+                .align(edge)
+                .edgePad(10.dp)
                 .width(64.dp)
                 .height(SLOT * n + 12.dp),
         ) {}
-        Column(Modifier.align(Alignment.TopEnd).padding(end = 10.dp, top = 6.dp)) {
+        Column(Modifier.align(edge).edgePad(10.dp).padding(top = 6.dp)) {
             for (s in (n - 2) downTo -1) {
                 val item = ui.items[s + 1]
                 val distance = abs(s - ui.selected)
@@ -142,7 +145,7 @@ private fun Rail(ui: EdgeUiState, appear: Float) {
                 }
             }
         }
-        // Name of the app under your finger, to the left of the rail.
+        // Name of the app under your finger, beside the rail.
         val sel = ui.selected
         val label = when {
             sel == -1 -> "Home"
@@ -152,11 +155,11 @@ private fun Rail(ui: EdgeUiState, appear: Float) {
         val row = (n - 2) - sel
         AnimatedContent(
             targetState = label,
-            transitionSpec = { (slideInHorizontally { it / 3 } + fadeIn()) togetherWith fadeOut() },
+            transitionSpec = { (slideInHorizontally { if (left) -it / 3 else it / 3 } + fadeIn()) togetherWith fadeOut() },
             label = "edgeLabel",
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(end = 84.dp)
+                .align(edge)
+                .edgePad(84.dp)
                 .offset { IntOffset(0, (6.dp.toPx() + row * slotPx + (slotPx - 40.dp.toPx()) / 2f).roundToInt()) },
         ) { text ->
             Surface(shape = CircleShape, color = colors.inverseSurface, contentColor = colors.inverseOnSurface) {

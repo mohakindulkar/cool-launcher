@@ -1,10 +1,10 @@
 {
-  "versionCode": 8,
-  "versionName": "0.3.5",
-  "sizeBytes": 3449253,
-  "notes": "A custom Neon back gesture",
+  "versionCode": 9,
+  "versionName": "0.3.6",
+  "sizeBytes": 3449249,
+  "notes": "App switcher on both edges, closed apps drop out",
   "changes": [
-    "In the Neon look, swiping back pulls a cut-corner panel out of the edge: chevrons charge as you pull, and it locks to the accent with a glitch split when Back will fire",
-    "Works from both edges; the Expressive look keeps its Material bubble"
+    "The left edge strip now does everything the right one does: slide to switch apps, swipe in for back, hold for recents",
+    "Apps you swipe away from Recents drop out of the switcher (with usage access)"
   ]
 }

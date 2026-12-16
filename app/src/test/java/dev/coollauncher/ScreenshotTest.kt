@@ -231,6 +231,27 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("../screenshots/edge_rail.png")
     }
 
+    @Test fun edgeRailLeft() {
+        compose.mainClock.autoAdvance = false
+        val ui = EdgeUiState().apply {
+            anchorY = 1300f
+            items = listOf(EdgeItem("Home", null, null, null)) +
+                listOf("Spotify", "WhatsApp", "Stage Z-Tune", "Chrome", "Instagram").map { EdgeItem(it, nativeIcon(it).asImageBitmap(), null, it) }
+            selected = 2
+            active = true
+            railFromLeft = true
+        }
+        compose.setContent {
+            Wallpaper {
+                Box(Modifier.fillMaxSize()) {
+                    EdgePanel(ui)
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(1200)
+        compose.onRoot().captureRoboImage("../screenshots/edge_rail_left.png")
+    }
+
     @Test fun edgeBack() {
         compose.mainClock.autoAdvance = false
         val ui = EdgeUiState().apply { backAnchorY = 1100f; backProgress = 0.9f }
