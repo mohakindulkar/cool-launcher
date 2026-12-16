@@ -1,0 +1,101 @@
+package dev.coollauncher.ui.music
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import dev.coollauncher.media.AudioBars
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.sin
+
+/**
+ * Rounded bars that rise and fall with the music.
+ * Real levels come from [source] when it's live; otherwise, while playing,
+ * a beat-shaped pattern keeps the bars moving so the card never looks frozen.
+ */
+@Composable
+fun BarVisualizer(
+    source: AudioBars,
+    isPlaying: Boolean,
+    low: Color,
+    high: Color,
+    modifier: Modifier = Modifier,
+) {
+    val n = source.bandCount
+    val shown = remember(n) { FloatArray(n) { RESTING } }
+    val target = remember(n) { FloatArray(n) }
+    var frame by remember { mutableLongStateOf(0L) }
+    val playing by rememberUpdatedState(isPlaying)
+
+    LaunchedEffect(source) {
+        val startNs = withFrameNanos { it }
+        var settledFrames = 0
+        while (true) {
+            withFrameNanos { ns ->
+                val t = (ns - startNs) / 1_000_000_000f
+                when {
+                    playing && source.isLive -> source.read(target)
+                    playing -> synthetic(target, t)
+                    else -> target.fill(RESTING)
+                }
+                var moving = false
+                for (i in 0 until n) {
+                    val goal = target[i].coerceIn(RESTING, 1f)
+                    // Fast attack, slow release: the way level meters feel right.
+                    val k = if (goal > shown[i]) 0.55f else 0.14f
+                    shown[i] += (goal - shown[i]) * k
+                    if (abs(goal - shown[i]) > 0.002f) moving = true
+                }
+                settledFrames = if (moving) 0 else settledFrames + 1
+                // Stop redrawing once paused bars have settled.
+                if (settledFrames < 3) frame = ns
+            }
+        }
+    }
+
+    Canvas(modifier) {
+        frame // read so the canvas redraws every frame we publish
+        val gap = size.width / n * 0.32f
+        val barW = (size.width - gap * (n - 1)) / n
+        val radius = CornerRadius(barW / 2f, barW / 2f)
+        for (i in 0 until n) {
+            val level = shown[i]
+            val h = (size.height * level).coerceAtLeast(barW)
+            val x = i * (barW + gap)
+            drawRoundRect(
+                color = lerp(low, high, level.pow(1.4f)),
+                topLeft = Offset(x, size.height - h),
+                size = Size(barW, h),
+                cornerRadius = radius,
+            )
+        }
+    }
+}
+
+private const val RESTING = 0.06f
+
+/** A kick on every beat at ~118 bpm that hits the low bars hardest, plus a shimmer up top. */
+private fun synthetic(out: FloatArray, t: Float) {
+    val n = out.size
+    val beatPhase = (t * 118f / 60f) % 1f
+    val kick = (1f - beatPhase).pow(3f)
+    for (i in 0 until n) {
+        val x = i.toFloat() / (n - 1)
+        val bass = kick * (1f - x).pow(1.6f) * 0.75f
+        val body = 0.22f + 0.18f * sin(t * 3.1f + i * 0.9f) * sin(t * 1.7f + i * 0.37f)
+        val shimmer = 0.12f * (sin(t * 9.0f + i * 2.3f) + 1f) * x
+        out[i] = (bass + body + shimmer).coerceIn(0f, 1f)
+    }
+}
