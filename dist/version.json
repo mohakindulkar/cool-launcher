@@ -1,10 +1,11 @@
 {
-  "versionCode": 9,
-  "versionName": "0.3.6",
+  "versionCode": 10,
+  "versionName": "0.3.7",
   "sizeBytes": 3449249,
-  "notes": "App switcher on both edges, closed apps drop out",
+  "notes": "Back gesture haptics, lighter switching ticks",
   "changes": [
-    "The left edge strip now does everything the right one does: slide to switch apps, swipe in for back, hold for recents",
-    "Apps you swipe away from Recents drop out of the switcher (with usage access)"
+    "Back vibrates when it arms, like the system gesture, with a softer buzz if you pull back out",
+    "App switching ticks are lighter",
+    "Includes 0.3.6: switcher on both edges, closed apps drop out"
   ]
 }

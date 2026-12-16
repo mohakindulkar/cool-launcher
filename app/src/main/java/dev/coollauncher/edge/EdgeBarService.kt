@@ -255,8 +255,9 @@ class EdgeBarService : AccessibilityService() {
         val next = (-dy / step).roundToInt().coerceIn(-1, (apps - 1).coerceAtLeast(0))
         if (next != ui.selected) {
             ui.selected = next
+            // A light tick per app: SEGMENT_FREQUENT_TICK is the softest tick Android offers.
             view.performHapticFeedback(
-                if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK
+                if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else HapticFeedbackConstants.TEXT_HANDLE_MOVE
             )
         }
     }
@@ -339,6 +340,7 @@ class EdgeBarService : AccessibilityService() {
         private var x0 = 0f
         private var y0 = 0f
         private var axis = 0 // 0 undecided, 1 vertical, 2 horizontal, 3 held
+        private var backArmed = false
         private val hold = Runnable {
             if (axis == 0) {
                 axis = 3
@@ -361,7 +363,7 @@ class EdgeBarService : AccessibilityService() {
         override fun onTouchEvent(e: MotionEvent): Boolean {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    x0 = e.rawX; y0 = e.rawY; axis = 0
+                    x0 = e.rawX; y0 = e.rawY; axis = 0; backArmed = false
                     postDelayed(hold, holdMs)
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -374,7 +376,23 @@ class EdgeBarService : AccessibilityService() {
                     }
                     when (axis) {
                         1 -> service.updateSwitch(dy, this)
-                        2 -> service.updateBack(((if (fromLeft) dx else -dx) / service.dp(72f)).coerceIn(0f, 1.2f), y0, fromLeft)
+                        2 -> {
+                            val pulled = if (fromLeft) dx else -dx
+                            service.updateBack((pulled / service.dp(72f)).coerceIn(0f, 1.2f), y0, fromLeft)
+                            // Buzz when Back arms, like the system back gesture; a softer one if you pull back out.
+                            val armed = pulled > service.dp(56f)
+                            if (armed != backArmed) {
+                                backArmed = armed
+                                performHapticFeedback(
+                                    when {
+                                        Build.VERSION.SDK_INT >= 34 && armed -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+                                        Build.VERSION.SDK_INT >= 34 -> HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
+                                        armed -> HapticFeedbackConstants.VIRTUAL_KEY
+                                        else -> HapticFeedbackConstants.TEXT_HANDLE_MOVE
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
