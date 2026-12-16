@@ -88,6 +88,7 @@ import dev.coollauncher.ui.gestures.emptySpaceLongPress
 import dev.coollauncher.ui.gestures.homeSwipes
 import dev.coollauncher.ui.home.HomeContent
 import dev.coollauncher.ui.home.SwipeReveal
+import dev.coollauncher.ui.neon.NeonSwipeReveal
 import dev.coollauncher.ui.music.MusicState
 import dev.coollauncher.ui.music.MusicWidget
 import dev.coollauncher.ui.settings.SettingsActions
@@ -454,22 +455,14 @@ private fun LauncherApp(vm: LauncherViewModel) {
             }
 
             // ---- Edge reveals for sideways swipes. ----
-            SwipeReveal(
-                progress = side.value.coerceAtLeast(0f),
-                fromLeft = true,
-                anchorY = sideAnchorY,
-                label = "Google",
-                icon = googleApp?.native,
-                fallbackIcon = Icons.Rounded.DynamicFeed,
-            )
-            SwipeReveal(
-                progress = (-side.value).coerceAtLeast(0f),
-                fromLeft = false,
-                anchorY = sideAnchorY,
-                label = swipeLeftApp?.label ?: "Stage Z-Tune",
-                icon = swipeLeftApp?.native,
-                fallbackIcon = Icons.Rounded.RocketLaunch,
-            )
+            for (fromLeft in listOf(true, false)) {
+                val prog = if (fromLeft) side.value.coerceAtLeast(0f) else (-side.value).coerceAtLeast(0f)
+                val name = if (fromLeft) "Google" else swipeLeftApp?.label ?: "Stage Z-Tune"
+                val ic = if (fromLeft) googleApp?.native else swipeLeftApp?.native
+                val fb = if (fromLeft) Icons.Rounded.DynamicFeed else Icons.Rounded.RocketLaunch
+                if (look == Look.Neon) NeonSwipeReveal(prog, fromLeft, sideAnchorY, name, ic, fb)
+                else SwipeReveal(prog, fromLeft, sideAnchorY, name, ic, fb)
+            }
 
             // ---- Drawer layer: rises with the finger. ----
             if (drawerVisible) {

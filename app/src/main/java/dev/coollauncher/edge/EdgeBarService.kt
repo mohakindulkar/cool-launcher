@@ -74,6 +74,9 @@ class EdgeBarService : AccessibilityService() {
 
     /** Foreground apps in the order you used them, from window changes. Used when Shizuku is off. */
     private val mru = ArrayDeque<String>()
+    /** When each app last came to the front, in elapsedRealtime. */
+    private val openedAt = HashMap<String, Long>()
+    private val watcher by lazy { RecentsWatcher(packageManager, packageName, main).also { w -> w.root = { rootInActiveWindow } } }
     private val iconCache = HashMap<String, ImageBitmap?>()
     private val labelCache = HashMap<String, String>()
     private val launchable = HashMap<String, Boolean>()
@@ -102,6 +105,7 @@ class EdgeBarService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        watcher.onEvent(event)
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg != "com.android.systemui") foreground = pkg
@@ -113,6 +117,7 @@ class EdgeBarService : AccessibilityService() {
         if (!canLaunch) return
         mru.remove(pkg)
         mru.addFirst(pkg)
+        openedAt[pkg] = android.os.SystemClock.elapsedRealtime()
         while (mru.size > 16) mru.removeLast()
     }
 
@@ -309,11 +314,18 @@ class EdgeBarService : AccessibilityService() {
         val homes = setOf(packageName)
         // With usage access, trust only apps whose screens are still alive (closed-from-Recents
         // apps drop out). Without it, all we have is what this service saw come to the front.
-        val pkgs = if (dev.coollauncher.system.Permissions.hasUsageAccess(this)) {
+        val known = watcher.known
+        val pkgs = if (known != null) {
+            // What the Recents screen showed last time, plus anything opened since, newest first.
+            val since = watcher.knownAt
+            val fresh = mru.filter { (openedAt[it] ?: 0L) > since }
+            val ordered = mru.filter { it in known || it in fresh } + known.filter { it !in mru }
+            ordered
+        } else if (dev.coollauncher.system.Permissions.hasUsageAccess(this)) {
             runCatching { dev.coollauncher.system.Permissions.recentPackages(this) }.getOrDefault(emptyList())
         } else {
             mru.toList()
-        }.distinct().filter { it !in homes }.take(8)
+        }.distinct().filter { it !in homes && launchable.getOrPut(it) { packageManager.getLaunchIntentForPackage(it) != null } }.take(8)
         return listOf(homeItem()) + pkgs.map { EdgeItem(label(it), icon(it), null, it) }
     }
 

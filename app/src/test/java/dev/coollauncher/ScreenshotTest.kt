@@ -1,5 +1,6 @@
 package dev.coollauncher
 
+import dev.coollauncher.ui.neon.NeonSwipeReveal
 import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -265,6 +266,25 @@ class ScreenshotTest {
         compose.mainClock.advanceTimeBy(800)
         compose.onRoot().captureRoboImage("../screenshots/edge_back.png")
     }
+
+    private fun neonReveal(p: Float, fromLeft: Boolean, name: String) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            dev.coollauncher.ui.neon.NeonTheme(dev.coollauncher.data.Accent.Acid) {
+                Wallpaper {
+                    Box(Modifier.fillMaxSize()) {
+                        NeonSwipeReveal(p, fromLeft, 1200f, if (fromLeft) "Google" else "Stage Z-Tune", nativeIcon("Z").asImageBitmap(), Icons.Rounded.RocketLaunch)
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(800)
+        compose.onRoot().captureRoboImage("../screenshots/$name.png")
+    }
+
+    @Test fun neonRevealHalf() = neonReveal(0.6f, true, "neon_reveal_half")
+    @Test fun neonRevealArmed() = neonReveal(1.0f, false, "neon_reveal_armed")
+    @Test fun neonRevealLaunch() = neonReveal(1.3f, true, "neon_reveal_launch")
 
     @Test fun swipeReveal() {
         compose.mainClock.autoAdvance = false

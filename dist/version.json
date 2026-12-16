@@ -1,10 +1,10 @@
 {
-  "versionCode": 11,
-  "versionName": "0.3.8",
-  "sizeBytes": 3449253,
-  "notes": "Update checks no longer hit GitHub's rate limit.",
+  "versionCode": 12,
+  "versionName": "0.3.9",
+  "sizeBytes": 3465745,
+  "notes": "Neon sideways-swipe animation; switcher learns your real Recents list.",
   "changes": [
-    "Updates are checked and downloaded from GitHub's file CDN, which isn't limited to 60 checks an hour",
-    "Falls back to the GitHub API if the CDN can't be reached"
+    "Neon look: swiping to Google or your left-swipe app now shows a cyberpunk jack-in link with a SYNC meter, then tears the screen open",
+    "Switcher: reads app names on the Recents screen whenever you open Recents, so closed apps drop out (open Recents once after updating)"
   ]
 }
