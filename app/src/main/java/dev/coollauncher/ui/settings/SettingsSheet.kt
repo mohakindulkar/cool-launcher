@@ -233,7 +233,7 @@ private fun UpdateSection(version: String, update: UpdateState, actions: Setting
                 FilledTonalButton(onClick = actions.onCheckUpdates) { Text("Check for updates") }
             }
             UpdateState.Checking -> Item("Version $version", "Checking GitHub…") { LoadingIndicator(Modifier.size(40.dp)) }
-            UpdateState.UpToDate -> Item("Version $version", "You're on the latest version.") {
+            UpdateState.UpToDate -> Item("Version $version", "You're on the latest published release.") {
                 TextButton(onClick = actions.onCheckUpdates) { Text("Check again") }
             }
             is UpdateState.Available -> Column(Modifier.padding(horizontal = 24.dp)) {

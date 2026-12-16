@@ -65,7 +65,7 @@ object Updater {
                             else -> UpdateState.UpToDate
                         }
                     }
-                    404 -> UpdateState.UpToDate
+                    404 -> UpdateState.Failed("No releases are published on GitHub yet, so there's nothing to update to.")
                     403, 429 -> UpdateState.Failed("GitHub is limiting update checks right now. Try again in an hour.")
                     else -> UpdateState.Failed("GitHub answered with error ${conn.responseCode}. Try again later.")
                 }
