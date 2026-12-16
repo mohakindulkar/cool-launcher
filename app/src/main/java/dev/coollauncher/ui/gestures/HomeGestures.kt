@@ -45,12 +45,17 @@ fun Modifier.homeSwipes(
         tracker.addPosition(down.uptimeMillis, down.position)
         var axis = 0 // 0 undecided, 1 vertical, 2 horizontal
         var lockAt = Offset.Zero
+        var ended = false
+        var last = Offset.Zero
+        try {
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
             tracker.addPosition(change.uptimeMillis, change.position)
             val total = change.position - down.position
+            last = total
             if (!change.pressed) {
+                ended = true
                 val v = tracker.calculateVelocity()
                 when (axis) {
                     1 -> { handler.value.onVerticalEnd(total.y - lockAt.y, v.y); change.consume() }
@@ -69,6 +74,14 @@ fun Modifier.homeSwipes(
             when (axis) {
                 1 -> { handler.value.onVerticalDrag(total.y - lockAt.y); change.consume() }
                 2 -> { handler.value.onHorizontalDrag(total.x - lockAt.x); change.consume() }
+            }
+        }
+        } finally {
+            // Cancelled mid-swipe (another window took the touch, a second finger...):
+            // still finish, so the drawer or side reveal never stays half-way.
+            if (!ended) when (axis) {
+                1 -> handler.value.onVerticalEnd(last.y - lockAt.y, 0f)
+                2 -> handler.value.onHorizontalEnd(last.x - lockAt.x, 0f)
             }
         }
     }

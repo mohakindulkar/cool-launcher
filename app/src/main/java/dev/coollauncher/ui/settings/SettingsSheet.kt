@@ -67,6 +67,7 @@ data class SettingsState(
     val neonClock: dev.coollauncher.data.NeonClock = dev.coollauncher.data.NeonClock.Hud,
     val monoIcons: Boolean = false,
     val missingPermissions: Int = 0,
+    val edgeBackLeft: Boolean = true,
 )
 
 class SettingsActions(
@@ -93,6 +94,7 @@ class SettingsActions(
     val onNeonClock: (dev.coollauncher.data.NeonClock) -> Unit = {},
     val onMonoIcons: (Boolean) -> Unit = {},
     val onPermissions: () -> Unit = {},
+    val onEdgeBackLeft: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -173,8 +175,14 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
             ) { FilledTonalButton(onClick = actions.onPickSwipeLeft) { Text("Change") } }
 
             Label("Edge bar")
-            Hint("A thin strip on the right edge, in every app. Swipe up on it to go back through recent apps, down for home, inward for back. Hold for recents.")
+            Hint("A thin strip on the right edge, in every app. Slide up on it to go back through recent apps, down for home, inward for back. Hold for recents.")
             Toggle("Edge bar", "Show the strip on the right edge.", state.edgeEnabled, actions.onEdgeEnabled)
+            Toggle(
+                "Back from the left edge",
+                "Adds a thin strip on the left edge too: swipe inward from either side to go back.",
+                state.edgeBackLeft,
+                actions.onEdgeBackLeft,
+            )
             Item(
                 "Accessibility service",
                 if (state.edgeService) "On" else "Needed to draw the strip over other apps. If it's greyed out, allow restricted settings in App info first.",

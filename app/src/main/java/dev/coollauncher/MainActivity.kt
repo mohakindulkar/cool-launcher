@@ -1,5 +1,9 @@
 package dev.coollauncher
 
+import androidx.compose.runtime.snapshotFlow
+import dev.coollauncher.ui.gestures.DrawerPullHandler
+import dev.coollauncher.ui.gestures.DrawerPullState
+import dev.coollauncher.ui.gestures.drawerPull
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import dev.coollauncher.data.Accent
@@ -165,6 +169,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val neonClock by vm.prefs.neonClock.collectAsStateWithLifecycle()
     val monoIcons by vm.prefs.monochromeIcons.collectAsStateWithLifecycle()
     val permIntroShown by vm.prefs.permissionsIntroShown.collectAsStateWithLifecycle()
+    val edgeBackLeft by vm.prefs.edgeBackLeft.collectAsStateWithLifecycle()
 
     // 0 = home, 1 = drawer fully open. Follows the finger while you drag.
     val drawer = remember { Animatable(0f) }
@@ -251,6 +256,35 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 }
             }
 
+            // Pull the open drawer down to close it. Measured on a parent that doesn't move.
+            val pullState = remember { DrawerPullState() }
+            var pullStart by remember { mutableFloatStateOf(1f) }
+            var pulling by remember { mutableStateOf(false) }
+            var homeDragging by remember { mutableStateOf(false) }
+            val pullEnabled = rememberUpdatedState(drawer.targetValue >= 0.99f && !settingsOpen && !hiddenOpen && !permissionsOpen)
+            val pullHandler = rememberUpdatedState(object : DrawerPullHandler {
+                override fun onPull(dy: Float) {
+                    if (!pulling) { pulling = true; pullStart = drawer.value }
+                    scope.launch { drawer.snapTo((pullStart - dy / dragRange).coerceIn(0f, 1f)) }
+                }
+                override fun onRelease(vy: Float) {
+                    pulling = false
+                    val close = vy > flick * 0.6f || (drawer.value < 0.8f && vy > -flick)
+                    animateDrawer(if (close) 0f else 1f, -vy)
+                }
+            })
+            // Safety net: if the drawer ever rests between open and closed with no finger on it, finish the move.
+            LaunchedEffect(Unit) {
+                snapshotFlow { Triple(drawer.value, drawer.isRunning, pulling || homeDragging) }.collect { (v, running, finger) ->
+                    if (!running && !finger && v > 0.001f && v < 0.999f) {
+                        delay(250)
+                        if (!drawer.isRunning && !pulling && !homeDragging && drawer.value > 0.001f && drawer.value < 0.999f) {
+                            animateDrawer(if (drawer.value > 0.5f) 1f else 0f)
+                        }
+                    }
+                }
+            }
+
             val swipesEnabled = rememberUpdatedState(
                 drawer.targetValue == 0f && drawer.value < 0.02f && !settingsOpen && !hiddenOpen && !permissionsOpen,
             )
@@ -258,6 +292,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 var crossed = false
                 var pulledShade = false
                 override fun onVerticalDrag(dy: Float) {
+                    homeDragging = true
                     if (dy < 0) scope.launch { drawer.snapTo((-dy / dragRange).coerceIn(0f, 1f)) }
                     else if (!pulledShade && dy > with(density) { 72.dp.toPx() }) {
                         pulledShade = true
@@ -265,6 +300,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     }
                 }
                 override fun onVerticalEnd(dy: Float, vy: Float) {
+                    homeDragging = false
                     val pulled = pulledShade
                     pulledShade = false
                     if (dy > 0) {
@@ -325,7 +361,12 @@ private fun LauncherApp(vm: LauncherViewModel) {
             }
 
             // One detector over every layer, so a swipe that starts on a widget still counts.
-            Box(Modifier.fillMaxSize().homeSwipes(swipesEnabled, ledger, handler)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .homeSwipes(swipesEnabled, ledger, handler)
+                    .drawerPull(pullEnabled, pullState, pullHandler),
+            ) {
             // ---- Home layer: sinks back and blurs as the drawer rises; leans with side swipes. ----
             val d = drawer.value
             val s = side.value.coerceIn(-1.2f, 1.2f)
@@ -435,6 +476,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     pinned = favorites,
                     look = look,
                     mono = monoIcons,
+                    pullState = pullState,
                     actions = DrawerActions(
                         onLaunch = { app, bounds -> launch(app, bounds) },
                         onToggleFavorite = vm::toggleFavorite,
@@ -466,7 +508,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     clockStyle, palette, themed, hideNav, mediaAccess, mic, isDefaultHome,
                     drawerMode, hiddenApps.size, swipeLeftApp, edgeEnabled, edgeService, edgeHandle,
                     shizuku, Updater.currentVersion, update,
-                    look = look, accent = accent, neonClock = neonClock, monoIcons = monoIcons,
+                    look = look, accent = accent, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft,
                     missingPermissions = remember(settingsOpen, isDefaultHome, shizuku) {
                         permissionItems(context, isDefaultHome, shizuku, permissionCallbacks).count { !it.granted && it.need != Need.Optional }
                     },
@@ -511,6 +553,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onAccent = vm.prefs::setAccent,
                     onNeonClock = vm.prefs::setNeonClock,
                     onMonoIcons = vm.prefs::setMonochromeIcons,
+                    onEdgeBackLeft = vm.prefs::setEdgeBackLeft,
                     onPermissions = { settingsOpen = false; permissionsOpen = true },
                 ),
                 onDismiss = { settingsOpen = false },

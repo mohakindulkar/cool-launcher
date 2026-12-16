@@ -121,6 +121,10 @@ class Prefs(context: Context) {
     val edgeBarEnabled = edge.state
     fun setEdgeBarEnabled(v: Boolean) = edge.set(v)
 
+    private val backLeft = boolPref("edge_back_left", true)
+    val edgeBackLeft = backLeft.state
+    fun setEdgeBackLeft(v: Boolean) = backLeft.set(v)
+
     private val edgeHandlePref = enumPref("edge_handle", EdgeHandle.entries, EdgeHandle.Subtle)
     val edgeHandle = edgeHandlePref.state
     fun setEdgeHandle(v: EdgeHandle) = edgeHandlePref.set(v)

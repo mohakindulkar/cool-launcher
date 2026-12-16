@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -63,7 +64,7 @@ fun EdgePanel(ui: EdgeUiState) {
                 label = "rail",
             )
             if (appear > 0.01f && ui.items.isNotEmpty()) Rail(ui, appear)
-            if (ui.backProgress > 0.01f) BackBubble(ui.backProgress, ui.backAnchorY)
+            if (ui.backProgress > 0.01f) BackBubble(ui.backProgress, ui.backAnchorY, ui.backFromLeft)
         }
     }
 }
@@ -159,7 +160,7 @@ private fun Rail(ui: EdgeUiState, appear: Float) {
 
 /** A bubble that bulges out of the edge as you swipe inward, and fills in once Back will fire. */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.BackBubble(progress: Float, anchorY: Float) {
+private fun androidx.compose.foundation.layout.BoxScope.BackBubble(progress: Float, anchorY: Float, fromLeft: Boolean) {
     val colors = MaterialTheme.colorScheme
     val armed = progress >= 0.78f
     val morph = remember { Morph(MaterialShapes.Cookie9Sided, MaterialShapes.Circle) }
@@ -167,20 +168,23 @@ private fun androidx.compose.foundation.layout.BoxScope.BackBubble(progress: Flo
     val size = 56.dp
     Box(
         Modifier
-            .align(Alignment.TopEnd)
-            .offset { IntOffset(((1f - progress.coerceAtMost(1f)) * 40.dp.toPx() - 12.dp.toPx()).roundToInt(), (anchorY - size.toPx() / 2).roundToInt()) }
+            .align(if (fromLeft) Alignment.TopStart else Alignment.TopEnd)
+            .offset {
+                val inset = ((1f - progress.coerceAtMost(1f)) * 40.dp.toPx() - 12.dp.toPx())
+                IntOffset((if (fromLeft) -inset else inset).roundToInt(), (anchorY - size.toPx() / 2).roundToInt())
+            }
             .size(size)
             .graphicsLayer {
                 val sc = 0.6f + 0.4f * progress.coerceAtMost(1f) + fill * 0.08f
                 scaleX = sc; scaleY = sc
-                rotationZ = (1f - fill) * 40f
+                rotationZ = (1f - fill) * (if (fromLeft) -40f else 40f)
             }
             .clip(MorphShape(morph, fill))
             .background(if (armed) colors.primary else colors.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            Icons.AutoMirrored.Rounded.ArrowBack,
+            if (fromLeft) Icons.AutoMirrored.Rounded.ArrowForward else Icons.AutoMirrored.Rounded.ArrowBack,
             contentDescription = null,
             tint = if (armed) colors.onPrimary else colors.onSurface,
         )

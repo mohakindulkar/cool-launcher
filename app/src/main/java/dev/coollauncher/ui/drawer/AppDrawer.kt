@@ -33,6 +33,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.SideEffect
+import dev.coollauncher.ui.gestures.DrawerPullState
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
@@ -165,6 +169,7 @@ fun AppDrawer(
     pinned: List<AppInfo> = emptyList(),
     look: Look = Look.Expressive,
     mono: Boolean = false,
+    pullState: DrawerPullState? = null,
 ) {
     val st = drawerStyle(look)
     var query by rememberSaveable { mutableStateOf("") }
@@ -180,7 +185,20 @@ fun AppDrawer(
     var openGroup by remember { mutableStateOf<String?>(null) }
     var openFrom by remember { mutableStateOf<Rect?>(null) }
 
-    val pull = remember(actions) { pullToClose(actions) }
+    // Pull-to-close is handled by the parent (see drawerPull); grids only report whether they're at the top.
+    val pull = remember { object : NestedScrollConnection {} }
+    val cardState = rememberLazyGridState()
+    val flatState = rememberLazyGridState()
+    val searchState = rememberLazyGridState()
+    val activeGrid = when {
+        searching -> searchState
+        mode == DrawerMode.AtoZ -> flatState
+        else -> cardState
+    }
+    SideEffect {
+        pullState?.atTop = { activeGrid.firstVisibleItemIndex == 0 && activeGrid.firstVisibleItemScrollOffset == 0 }
+        pullState?.blocked = openGroup != null
+    }
     val items = ItemActions(actions, favoriteKeys, ledger, hiding, mono, st,
         hide = { app -> hiding = hiding + app.key },
         hidden = { app -> actions.onHide(app); hiding = hiding - app.key },
@@ -194,9 +212,9 @@ fun AppDrawer(
                 when {
                     loading && apps.isEmpty() -> LoadingIndicator(Modifier.align(Alignment.Center).size(72.dp))
                     searching && results.isEmpty() -> NoMatches(query, actions.onSearchStore, Modifier.align(Alignment.Center))
-                    searching -> FlatGrid(results, items, pull, letters = false)
-                    mode == DrawerMode.AtoZ -> FlatGrid(apps, items, pull, letters = true)
-                    else -> CardGrid(pinned, groups, items, pull, onOpenGroup = { g, from -> openFrom = from; openGroup = g.name })
+                    searching -> FlatGrid(results, items, pull, letters = false, state = searchState)
+                    mode == DrawerMode.AtoZ -> FlatGrid(apps, items, pull, letters = true, state = flatState)
+                    else -> CardGrid(pinned, groups, items, pull, state = cardState, onOpenGroup = { g, from -> openFrom = from; openGroup = g.name })
                 }
             }
             SearchBar(query, { query = it }, apps.size, st, mode, actions, onGo = {
@@ -249,11 +267,13 @@ private fun CardGrid(
     groups: List<AppGroup>,
     a: ItemActions,
     pull: NestedScrollConnection,
+    state: LazyGridState,
     onOpenGroup: (AppGroup, Rect?) -> Unit,
 ) {
     // Cards rise in, one after another, the first time each is seen while the drawer is open.
     val seen = remember { HashSet<String>() }
     LazyVerticalGrid(
+        state = state,
         columns = GridCells.Fixed(2),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -482,8 +502,9 @@ private fun ExpandedGroup(group: AppGroup, from: Rect?, a: ItemActions, onRename
 // ---------------------------------------------------------------- flat grid
 
 @Composable
-private fun FlatGrid(apps: List<AppInfo>, a: ItemActions, pull: NestedScrollConnection, letters: Boolean) {
+private fun FlatGrid(apps: List<AppInfo>, a: ItemActions, pull: NestedScrollConnection, letters: Boolean, state: LazyGridState) {
     LazyVerticalGrid(
+        state = state,
         columns = GridCells.Fixed(4),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),

@@ -69,25 +69,20 @@ object ShizukuTasks {
     }
 
     /** Brings a task back exactly as it was left, with the system's own transition. */
-    fun switchTo(context: Context, task: RecentTask): Boolean {
-        val viaShizuku = runCatching {
-            val tm = taskManager()
-            val m = tm.javaClass.getMethod("startActivityFromRecents", Int::class.java, Bundle::class.java)
-            m.invoke(tm, task.taskId, null)
-            true
-        }.getOrDefault(false)
-        if (viaShizuku) return true
-        val viaReorder = runCatching {
-            context.getSystemService(ActivityManager::class.java).moveTaskToFront(task.taskId, ActivityManager.MOVE_TASK_WITH_HOME)
-            true
-        }.getOrDefault(false)
-        if (viaReorder) return true
-        val intent = task.baseIntent?.let { Intent(it) } ?: context.packageManager.getLaunchIntentForPackage(task.packageName)
-        return intent != null && runCatching {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
-            true
-        }.getOrDefault(false)
-    }
+    /**
+     * Resumes [task] exactly where it was. Returns false if the system refused, so the caller
+     * can fall back to opening the app normally.
+     *
+     * startActivityFromRecents reports failure with a negative result code instead of throwing,
+     * so the code is checked. (moveTaskToFront is not used: Android silently ignores it from
+     * the background, which made switches look like they did nothing.)
+     */
+    fun switchTo(context: Context, task: RecentTask): Boolean = runCatching {
+        val tm = taskManager()
+        val m = tm.javaClass.getMethod("startActivityFromRecents", Int::class.java, Bundle::class.java)
+        val result = m.invoke(tm, task.taskId, null) as? Int ?: 0
+        result >= 0
+    }.getOrDefault(false)
 
     private fun homePackages(context: Context): Set<String> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)

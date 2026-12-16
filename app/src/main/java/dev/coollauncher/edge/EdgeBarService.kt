@@ -51,6 +51,7 @@ class EdgeUiState {
     var selected by mutableIntStateOf(0)
     var backProgress by mutableFloatStateOf(0f)
     var backAnchorY by mutableFloatStateOf(0f)
+    var backFromLeft by mutableStateOf(false)
     var usingShizuku by mutableStateOf(false)
 }
 
@@ -63,6 +64,10 @@ class EdgeBarService : AccessibilityService() {
 
     private var handleView: HandleView? = null
     private var handleParams: WindowManager.LayoutParams? = null
+    private var leftView: HandleView? = null
+    private var leftParams: WindowManager.LayoutParams? = null
+    /** The app in front right now, including this launcher. */
+    private var foreground: String? = null
     private var panelView: ComposeView? = null
     private var screenLocked = false
 
@@ -87,6 +92,7 @@ class EdgeBarService : AccessibilityService() {
         owner.start()
         addPanel()
         addHandle()
+        addLeftHandle()
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
         registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -97,6 +103,7 @@ class EdgeBarService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
+        if (pkg != "com.android.systemui") foreground = pkg
         if (pkg == "com.android.systemui" || pkg == packageName) {
             if (pkg == packageName) { mru.remove(pkg) }
             return
@@ -114,6 +121,7 @@ class EdgeBarService : AccessibilityService() {
         runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
         runCatching { unregisterReceiver(screenReceiver) }
         handleView?.let { runCatching { wm.removeView(it) } }
+        leftView?.let { runCatching { wm.removeView(it) } }
         panelView?.let { runCatching { wm.removeView(it) } }
         owner.stop()
         io.shutdown()
@@ -138,16 +146,39 @@ class EdgeBarService : AccessibilityService() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             HighRefresh.bestModeId(this@EdgeBarService)?.let { preferredDisplayModeId = it }
         }
-        val view = HandleView(this)
+        val view = HandleView(this, fromLeft = false)
         handleView = view
         handleParams = params
         wm.addView(view, params)
         refreshHandle()
     }
 
+    /** A back-only strip on the left edge, mirroring the right one. */
+    private fun addLeftHandle() {
+        val screenH = resources.displayMetrics.heightPixels
+        val params = WindowManager.LayoutParams(
+            dp(18f).toInt(),
+            (screenH * 0.42f).toInt(),
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            y = -dp(40f).toInt()
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        val view = HandleView(this, fromLeft = true)
+        leftView = view
+        leftParams = params
+        wm.addView(view, params)
+        refreshHandle()
+    }
+
     private fun addPanel() {
         val params = WindowManager.LayoutParams(
-            dp(260f).toInt(),
+            WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -171,16 +202,20 @@ class EdgeBarService : AccessibilityService() {
     }
 
     private fun refreshHandle() {
-        val view = handleView ?: return
-        val params = handleParams ?: return
-        val enabled = prefs.getBoolean("edge_bar_enabled", true) && !screenLocked
+        val on = prefs.getBoolean("edge_bar_enabled", true) && !screenLocked
         val style = EdgeHandle.entries.getOrElse(prefs.getInt("edge_handle", EdgeHandle.Subtle.ordinal)) { EdgeHandle.Subtle }
-        view.alphaLevel = when (style) { EdgeHandle.Visible -> 0.85f; EdgeHandle.Subtle -> 0.3f; EdgeHandle.Hidden -> 0f }
-        view.visibility = if (enabled) View.VISIBLE else View.GONE
-        params.flags = if (enabled) params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        else params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        runCatching { wm.updateViewLayout(view, params) }
-        view.invalidate()
+        val alpha = when (style) { EdgeHandle.Visible -> 0.85f; EdgeHandle.Subtle -> 0.3f; EdgeHandle.Hidden -> 0f }
+        fun apply(view: HandleView?, params: WindowManager.LayoutParams?, enabled: Boolean) {
+            if (view == null || params == null) return
+            view.alphaLevel = alpha
+            view.visibility = if (enabled) View.VISIBLE else View.GONE
+            params.flags = if (enabled) params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            else params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            runCatching { wm.updateViewLayout(view, params) }
+            view.invalidate()
+        }
+        apply(handleView, handleParams, on)
+        apply(leftView, leftParams, on && prefs.getBoolean("edge_back_left", true))
     }
 
     // ---- Gesture outcomes, called by HandleView ----
@@ -188,15 +223,21 @@ class EdgeBarService : AccessibilityService() {
     fun beginSwitch(anchorY: Float) {
         ui.anchorY = anchorY
         ui.selected = 0
-        ui.items = buildFallbackItems()
+        // On the home screen there's no "current app" to keep: slot 0 means "stay home",
+        // and the first real app is one step up.
+        val onHome = foreground == packageName
+        ui.items = buildFallbackItems().let { if (onHome) it.take(1) + homeItem() + it.drop(1) else it }
         ui.usingShizuku = false
         ui.active = true
         if (ShizukuTasks.state(this) == ShizukuState.Ready) {
             io.execute {
                 val tasks = runCatching { ShizukuTasks.recentTasks(this) }.getOrNull() ?: return@execute
-                val items = listOf(homeItem()) + tasks.map { t -> EdgeItem(label(t.packageName), icon(t.packageName), t, t.packageName) }
+                val taskItems = tasks.map { t -> EdgeItem(label(t.packageName), icon(t.packageName), t, t.packageName) }
+                val items = if (onHome) listOf(homeItem(), homeItem()) + taskItems else listOf(homeItem()) + taskItems
                 main.post {
-                    if (ui.active && tasks.isNotEmpty()) {
+                    // Swap in the real task list only if the finger hasn't picked anything yet;
+                    // otherwise the highlighted slot would suddenly point at a different app.
+                    if (ui.active && tasks.isNotEmpty() && ui.selected == 0) {
                         ui.items = items
                         ui.usingShizuku = true
                     }
@@ -225,18 +266,27 @@ class EdgeBarService : AccessibilityService() {
         when {
             sel == -1 -> performGlobalAction(GLOBAL_ACTION_HOME)
             sel <= 0 || item == null -> Unit
-            item.task != null -> io.execute { ShizukuTasks.switchTo(this, item.task) }
-            item.pkg != null -> packageManager.getLaunchIntentForPackage(item.pkg)?.let {
-                runCatching {
-                    startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
-                }
+            item.task != null -> io.execute {
+                if (!ShizukuTasks.switchTo(this, item.task)) main.post { launchPackage(item.task.packageName) }
             }
+            item.pkg != null -> launchPackage(item.pkg)
         }
     }
 
     fun cancelSwitch() { ui.active = false }
 
-    fun updateBack(progress: Float, anchorY: Float) {
+    /**
+     * Brings the app's task to the front by starting its launcher activity. An enabled
+     * accessibility service may start activities from the background, so this is reliable.
+     */
+    private fun launchPackage(pkg: String) {
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        runCatching { startActivity(intent) }
+    }
+
+    fun updateBack(progress: Float, anchorY: Float, fromLeft: Boolean = false) {
+        ui.backFromLeft = fromLeft
         ui.backAnchorY = anchorY
         ui.backProgress = progress
     }
@@ -272,7 +322,7 @@ class EdgeBarService : AccessibilityService() {
 
     /** The thin touch strip. Draws a small pill so you can find it. */
     @SuppressLint("ViewConstructor")
-    class HandleView(private val service: EdgeBarService) : View(service) {
+    class HandleView(private val service: EdgeBarService, private val fromLeft: Boolean) : View(service) {
         var alphaLevel = 0.3f
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = runCatching { service.getColor(android.R.color.system_accent1_200) }.getOrDefault(0xFFC3D88A.toInt())
@@ -295,7 +345,7 @@ class EdgeBarService : AccessibilityService() {
             paint.alpha = (alphaLevel * 255).toInt()
             val w = service.dp(4f)
             val h = height * 0.3f
-            val left = width - w - service.dp(3f)
+            val left = if (fromLeft) service.dp(3f) else width - w - service.dp(3f)
             val top = (height - h) / 2f
             canvas.drawRoundRect(RectF(left, top, left + w, top + h), w, w, paint)
         }
@@ -305,7 +355,7 @@ class EdgeBarService : AccessibilityService() {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     x0 = e.rawX; y0 = e.rawY; axis = 0
-                    postDelayed(hold, holdMs)
+                    if (!fromLeft) postDelayed(hold, holdMs)
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - x0
@@ -313,18 +363,20 @@ class EdgeBarService : AccessibilityService() {
                     if (axis == 0 && hypot(dx, dy) > slop) {
                         removeCallbacks(hold)
                         axis = if (abs(dy) >= abs(dx)) 1 else 2
+                        // The left strip only does Back.
+                        if (fromLeft && axis == 1) axis = 4
                         if (axis == 1) service.beginSwitch(y0)
                     }
                     when (axis) {
                         1 -> service.updateSwitch(dy, this)
-                        2 -> service.updateBack(((-dx) / service.dp(72f)).coerceIn(0f, 1.2f), y0)
+                        2 -> service.updateBack(((if (fromLeft) dx else -dx) / service.dp(72f)).coerceIn(0f, 1.2f), y0, fromLeft)
                     }
                 }
                 MotionEvent.ACTION_UP -> {
                     removeCallbacks(hold)
                     when (axis) {
                         1 -> service.commitSwitch()
-                        2 -> service.endBack(commit = (x0 - e.rawX) > service.dp(56f))
+                        2 -> service.endBack(commit = (if (fromLeft) e.rawX - x0 else x0 - e.rawX) > service.dp(56f))
                     }
                     axis = 0
                 }
