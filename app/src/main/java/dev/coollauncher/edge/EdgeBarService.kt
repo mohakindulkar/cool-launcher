@@ -80,7 +80,6 @@ class EdgeBarService : AccessibilityService() {
     private val mru = ArrayDeque<String>()
     /** When each app last came to the front, in elapsedRealtime. */
     private val openedAt = HashMap<String, Long>()
-    private val watcher by lazy { RecentsWatcher(packageManager, packageName, main, prefs).also { w -> w.root = { rootInActiveWindow } } }
     private val iconCache = HashMap<String, ImageBitmap?>()
     private val labelCache = HashMap<String, String>()
     private val launchable = HashMap<String, Boolean>()
@@ -138,7 +137,6 @@ class EdgeBarService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        watcher.onEvent(event)
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         main.removeCallbacks(refreshTasks)
         main.postDelayed(refreshTasks, 400)
@@ -268,7 +266,7 @@ class EdgeBarService : AccessibilityService() {
         ui.selected = 0
         // Ask the system which window is in front; the last window event can be stale
         // (a toast, the keyboard, the Recents screen).
-        val front = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull() ?: foreground
+        val front = foreground
         val onHome = front == packageName
         ui.zeroLaunches = onHome
         val cached = shizukuTasks
@@ -278,14 +276,9 @@ class EdgeBarService : AccessibilityService() {
             ui.usingShizuku = true
             ui.hint = null
         } else {
-            val (fallback, synced) = buildFallbackItems(if (onHome) null else front)
-            ui.items = fallback
+            ui.items = buildFallbackItems(if (onHome) null else front)
             ui.usingShizuku = false
-            ui.hint = when {
-                ShizukuTasks.state(this) == ShizukuState.Ready -> "SHIZUKU: NO ANSWER"
-                synced -> null
-                else -> "OPEN RECENTS ONCE TO SYNC"
-            }
+            ui.hint = if (ShizukuTasks.state(this) == ShizukuState.Ready) "SHIZUKU: NO ANSWER" else "SHIZUKU OFF: APPS YOU OPENED"
         }
         ui.active = true
         // Refresh in the background; swap in only if the finger hasn't picked anything yet.
@@ -363,25 +356,16 @@ class EdgeBarService : AccessibilityService() {
     private fun homeItem() = EdgeItem("Home", null, null, null)
 
     /**
-     * The switcher list without Shizuku, and whether it's synced with the real Recents list.
-     * Synced: the apps that had cards the last time Recents was open, plus apps opened since.
-     * Not yet synced: only apps this service has seen on screen.
+     * The switcher list without Shizuku: apps this service saw come to the front, newest
+     * first. It can't tell which of them you've since closed; Shizuku can.
      * [current] is the app in front, which goes first so slot 0 means "stay here".
      */
-    private fun buildFallbackItems(current: String?): Pair<List<EdgeItem>, Boolean> {
-        val known = watcher.known
-        val raw = if (known != null) {
-            val since = watcher.knownAt
-            val fresh = mru.filter { (openedAt[it] ?: 0L) > since }
-            mru.filter { it in known || it in fresh } + known.filter { it !in mru }
-        } else {
-            mru.toList()
-        }
-        val pkgs = (listOfNotNull(current?.takeIf { it != "com.android.systemui" }) + raw)
+    private fun buildFallbackItems(current: String?): List<EdgeItem> {
+        val pkgs = (listOfNotNull(current?.takeIf { it != "com.android.systemui" }) + mru)
             .distinct()
             .filter { it != packageName && launchable.getOrPut(it) { packageManager.getLaunchIntentForPackage(it) != null } }
             .take(8)
-        return (listOf(homeItem()) + pkgs.map { EdgeItem(label(it), icon(it), null, it) }) to (known != null)
+        return listOf(homeItem()) + pkgs.map { EdgeItem(label(it), icon(it), null, it) }
     }
 
     private fun label(pkg: String) = labelCache.getOrPut(pkg) {

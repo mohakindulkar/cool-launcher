@@ -1,10 +1,10 @@
 {
-  "versionCode": 15,
-  "versionName": "0.4.1",
-  "sizeBytes": 3497849,
-  "notes": "Fixes for the keyboard and the back gesture.",
+  "versionCode": 16,
+  "versionName": "0.4.2",
+  "sizeBytes": 3481357,
+  "notes": "Payment apps work again.",
   "changes": [
-    "Returning home no longer opens the keyboard",
-    "The edge strips now claim their area from the system back gesture, so it can't take over a swipe half-way"
+    "The edge bar no longer has permission to read the screen, so UPI and payment apps stop blocking payments",
+    "The switcher's exact list comes from Shizuku; without it, it lists apps you opened"
   ]
 }

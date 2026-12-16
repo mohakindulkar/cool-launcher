@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">Cool Launcher</string>
     <string name="edge_bar_name">Cool Launcher edge bar</string>
-    <string name="edge_bar_description">Adds thin strips on the screen edges. Slide along one to switch between your recent apps, swipe inward for back and hold for Recents. To list only the apps that are really open, it reads the app names on the Recents screen while you have Recents open. It reads nothing else on your screen and sends nothing anywhere.</string>
+    <string name="edge_bar_description">Adds thin strips on the screen edges. Slide along one to switch between your recent apps, swipe inward for back and hold for Recents. It can\'t read anything on your screen; it only learns which app is in front.</string>
 </resources>

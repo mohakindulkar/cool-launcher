@@ -176,7 +176,7 @@ internal fun NeonRail(ui: EdgeUiState, appear: Float) {
         Column(Modifier.align(edge).edgePad(10.dp).offset { IntOffset(0, (-30).dp.roundToPx()) },
             horizontalAlignment = if (left) Alignment.Start else Alignment.End) {
             Text(
-                ui.hint ?: if (ui.usingShizuku) "LINK: SHIZUKU" else "LINK: RECENTS",
+                ui.hint ?: if (ui.usingShizuku) "LINK: SHIZUKU" else "LINK: LOCAL",
                 style = NeonType.readout.copy(fontSize = 9.sp),
                 color = if (ui.hint != null) c.alert else c.dim,
             )
