@@ -56,9 +56,11 @@ fun EdgePanel(ui: EdgeUiState) {
     val context = LocalContext.current
     val sp = remember { context.getSharedPreferences("launcher", 0) }
     // Re-read the look each time the rail opens, so a change in settings shows up right away.
-    val palette = remember(ui.active) { Palette.entries.getOrElse(sp.getInt("palette", 0)) { Palette.Wallpaper } }
-    val look = remember(ui.active) { dev.coollauncher.data.Look.entries.getOrElse(sp.getInt("look", 0)) { dev.coollauncher.data.Look.Expressive } }
-    val accent = remember(ui.active) { dev.coollauncher.data.Accent.entries.getOrElse(sp.getInt("accent", 0)) { dev.coollauncher.data.Accent.Acid } }
+    // Re-read when a gesture starts (the rail opening or a back swipe), so settings changes apply.
+    val gesture = ui.active || ui.backProgress > 0f
+    val palette = remember(gesture) { Palette.entries.getOrElse(sp.getInt("palette", 0)) { Palette.Wallpaper } }
+    val look = remember(gesture) { dev.coollauncher.data.Look.entries.getOrElse(sp.getInt("look", 0)) { dev.coollauncher.data.Look.Expressive } }
+    val accent = remember(gesture) { dev.coollauncher.data.Accent.entries.getOrElse(sp.getInt("accent", 0)) { dev.coollauncher.data.Accent.Acid } }
     val themed: @Composable (@Composable () -> Unit) -> Unit = { content ->
         if (look == dev.coollauncher.data.Look.Neon) dev.coollauncher.ui.neon.NeonTheme(accent, content) else LauncherTheme(palette, content)
     }
@@ -70,7 +72,10 @@ fun EdgePanel(ui: EdgeUiState) {
                 label = "rail",
             )
             if (appear > 0.01f && ui.items.isNotEmpty()) Rail(ui, appear)
-            if (ui.backProgress > 0.01f) BackBubble(ui.backProgress, ui.backAnchorY, ui.backFromLeft)
+            if (ui.backProgress > 0.01f) {
+                if (look == dev.coollauncher.data.Look.Neon) NeonBackBubble(ui.backProgress, ui.backAnchorY, ui.backFromLeft)
+                else BackBubble(ui.backProgress, ui.backAnchorY, ui.backFromLeft)
+            }
         }
     }
 }

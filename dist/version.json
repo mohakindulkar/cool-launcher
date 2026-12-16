@@ -1,12 +1,10 @@
 {
-  "versionCode": 7,
-  "versionName": "0.3.4",
+  "versionCode": 8,
+  "versionName": "0.3.5",
   "sizeBytes": 3449253,
-  "notes": "Edge bar fixed, and more glitch",
+  "notes": "A custom Neon back gesture",
   "changes": [
-    "The app switcher sits on the right edge again and only lists apps you actually opened recently",
-    "The switcher follows the Neon look when it's on",
-    "Neon: the clock glitches every 20 seconds",
-    "Neon: coming back to the home screen glitches everything in"
+    "In the Neon look, swiping back pulls a cut-corner panel out of the edge: chevrons charge as you pull, and it locks to the accent with a glitch split when Back will fire",
+    "Works from both edges; the Expressive look keeps its Material bubble"
   ]
 }

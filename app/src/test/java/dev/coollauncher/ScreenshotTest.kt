@@ -38,6 +38,7 @@ import dev.coollauncher.ui.neon.NeonHome
 import dev.coollauncher.ui.neon.NeonTheme
 import dev.coollauncher.edge.EdgeItem
 import dev.coollauncher.edge.EdgePanel
+import dev.coollauncher.edge.NeonBackBubble
 import dev.coollauncher.edge.EdgeUiState
 import dev.coollauncher.ui.drawer.AppDrawer
 import dev.coollauncher.ui.drawer.AppGroup
@@ -258,4 +259,22 @@ class ScreenshotTest {
         compose.mainClock.advanceTimeBy(800)
         compose.onRoot().captureRoboImage("../screenshots/swipe_reveal.png")
     }
+
+    private fun neonBack(progress: Float, fromLeft: Boolean, name: String) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            NeonTheme(Accent.Acid) {
+                Wallpaper {
+                    Box(Modifier.fillMaxSize()) {
+                        NeonBackBubble(progress, 1100f, fromLeft)
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onRoot().captureRoboImage("../screenshots/$name.png")
+    }
+
+    @Test fun neonBackHalf() = neonBack(0.55f, fromLeft = false, "neon_back_half")
+    @Test fun neonBackArmed() = neonBack(1.0f, fromLeft = true, "neon_back_armed")
 }
