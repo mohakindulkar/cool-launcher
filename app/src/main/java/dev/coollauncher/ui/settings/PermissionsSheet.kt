@@ -50,7 +50,6 @@ class PermissionCallbacks(
     val onSetDefaultHome: () -> Unit,
     val onRequestMic: () -> Unit,
     val onShizuku: () -> Unit,
-    val onRequestLocation: () -> Unit = {},
 )
 
 /** Everything the launcher can use, checked live. */
@@ -91,12 +90,6 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
             ?.let { "Connected, but listing recent apps failed: $it" }
             ?: "Gives the switcher the system's exact Recents list, and lets back work along the whole edge strip instead of only its middle."),
         Need.Optional, shizuku == ShizukuState.Ready, cb.onShizuku,
-    ),
-    PermissionItem(
-        "Approximate location",
-        "Neon look: shows the weather under the greeting. Rounded to about 10 km and sent only to Open-Meteo.",
-        Need.Optional, context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED,
-        cb.onRequestLocation,
     ),
     PermissionItem(
         "Microphone",

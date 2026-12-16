@@ -194,6 +194,7 @@ class ScreenshotTest {
         phone: dev.coollauncher.system.PhoneState = dev.coollauncher.system.PhoneState(46, false, 33f, 5_200_000_000L, 8_000_000_000L),
         weather: dev.coollauncher.system.WeatherNow? = dev.coollauncher.system.WeatherNow("Rainy", 18, 0L),
         quickhacks: Boolean = false,
+        purging: Boolean = false,
     ) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -205,8 +206,8 @@ class ScreenshotTest {
                         favorites = favorites.map(::app), mono = false,
                         onLaunch = { _, _ -> }, onRemoveFavorite = {}, onAppInfo = {}, onOpenDrawer = {},
                         bootKey = 0,
-                        phone = phone, weather = weather, canAskWeather = weather == null,
-                        showQuickhacks = quickhacks, animateTelemetry = false,
+                        phone = phone, weather = weather, hasPlace = weather != null,
+                        showQuickhacks = quickhacks, animateTelemetry = false, ramPurging = purging,
                     )
                 }
             }
@@ -220,6 +221,7 @@ class ScreenshotTest {
     @Test fun neonStack() = neonHome(NeonClock.Stack, MusicState.NoAccess, "neon_stack_critical", mode = dev.coollauncher.ui.neon.NeonMode.Critical,
         phone = dev.coollauncher.system.PhoneState(9, false, 44f, 7_100_000_000L, 8_000_000_000L))
     @Test fun neonHudIdle() = neonHome(NeonClock.Hud, MusicState.Idle, "neon_hud_idle")
+    @Test fun neonHudPurging() = neonHome(NeonClock.Hud, MusicState.Idle, "neon_hud_purging", purging = true)
 
     @Test fun neonRail() {
         compose.mainClock.autoAdvance = false

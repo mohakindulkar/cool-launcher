@@ -86,6 +86,22 @@ class Prefs(context: Context) {
     val glyphIcons = glyphIconsPref.state
     fun setGlyphIcons(v: Boolean) = glyphIconsPref.set(v)
 
+    /** RAM purge: apps never stopped, and apps always force-stopped. */
+    private val purgeKeepPref = stringSetPref("purge_keep")
+    val purgeKeep = purgeKeepPref.state
+    private val purgeForcePref = stringSetPref("purge_force")
+    val purgeForce = purgeForcePref.state
+    /** 0 = default, 1 = never clear, 2 = always clear. */
+    fun setPurgeRule(pkg: String, rule: Int) {
+        purgeKeepPref.set(if (rule == 1) purgeKeep.value + pkg else purgeKeep.value - pkg)
+        purgeForcePref.set(if (rule == 2) purgeForce.value + pkg else purgeForce.value - pkg)
+    }
+
+    /** Weather place as "name|lat|lon", or empty. Picked by search, not GPS. */
+    private val weatherPlacePref = Pref(sp.getString("weather_place", "")!!) { putString("weather_place", it) }
+    val weatherPlace = weatherPlacePref.state
+    fun setWeatherPlace(v: String) = weatherPlacePref.set(v)
+
     private val monoIcons = boolPref("mono_icons", false)
     val monochromeIcons = monoIcons.state
     fun setMonochromeIcons(v: Boolean) = monoIcons.set(v)

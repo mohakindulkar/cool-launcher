@@ -133,8 +133,8 @@ fun NeonHome(
     modifier: Modifier = Modifier,
     phone: PhoneState = PhoneState(),
     weather: WeatherNow? = null,
-    canAskWeather: Boolean = false,
-    onAllowWeather: () -> Unit = {},
+    hasPlace: Boolean = true,
+    onPickPlace: () -> Unit = {},
     showQuickhacks: Boolean = false,
     animateTelemetry: Boolean = true,
     ramPurging: Boolean = false,
@@ -163,7 +163,7 @@ fun NeonHome(
             Spacer(Modifier.height(26.dp))
             Glitch(trigger = bootKey, Modifier.fillMaxWidth().bootReveal(stagger(boot, 1, 4)), durationMs = 480) {
                 Column {
-                    GreetingLine(dev.coollauncher.system.greeting(now.hour), weather, canAskWeather, onAllowWeather)
+                    GreetingLine(dev.coollauncher.system.greeting(now.hour), weather, hasPlace, onPickPlace, ramPurging)
                     Spacer(Modifier.height(12.dp))
                     NeonClockFace(face, onFace)
                 }

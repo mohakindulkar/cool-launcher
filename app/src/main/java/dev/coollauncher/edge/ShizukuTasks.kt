@@ -94,6 +94,12 @@ object ShizukuTasks {
         result >= 0
     }.getOrDefault(false)
 
+    /** Removes a task from Recents (the same as swiping its card away). */
+    fun removeTask(taskId: Int): Boolean = runCatching {
+        val tm = taskManager()
+        tm.javaClass.getMethod("removeTask", Int::class.java).invoke(tm, taskId) as? Boolean ?: false
+    }.getOrDefault(false)
+
     /**
      * Runs a shell command with Shizuku's rights. Returns its output, or null if it failed.
      * (Shizuku keeps newProcess private in this version, hence the reflection.)

@@ -1,76 +1,81 @@
 package dev.coollauncher.system
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.location.Location
-import android.location.LocationManager
-import android.os.CancellationSignal
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.coroutines.resume
+import java.net.URLEncoder
 import kotlin.math.roundToInt
 
-data class WeatherNow(val condition: String, val tempC: Int, val fetchedAt: Long)
+data class WeatherNow(val condition: String, val tempC: Int, val fetchedAt: Long, val place: String = "")
+
+/** A place picked from the search, e.g. "Vastrapur, Gujarat, India". */
+data class Place(val name: String, val detail: String, val lat: Double, val lon: Double) {
+    fun encode() = "${name.replace('|', ' ')}|$lat|$lon"
+
+    companion object {
+        fun decode(s: String): Place? {
+            val p = s.split('|')
+            if (p.size != 3) return null
+            return Place(p[0], "", p[1].toDoubleOrNull() ?: return null, p[2].toDoubleOrNull() ?: return null)
+        }
+    }
+}
 
 /**
- * Current weather from Open-Meteo (free, no account), for your approximate location.
- * Needs the approximate-location permission; the position is rounded to about 10 km before
- * it's sent, and nothing else leaves the phone.
+ * Current weather from Open-Meteo (free, no account) for a place you search for once.
+ * No location permission and no GPS: only the place's coordinates are sent.
  */
 object Weather {
     private var cache: WeatherNow? = null
+    private var cacheFor: String? = null
 
-    fun hasPermission(context: Context) =
-        context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    private fun get(url: String): JSONObject {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 10_000
+        conn.readTimeout = 10_000
+        return JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+    }
 
-    /** Cached for 30 minutes. Null without permission, location or network. */
-    suspend fun current(context: Context): WeatherNow? {
-        cache?.let { if (System.currentTimeMillis() - it.fetchedAt < 30 * 60_000L) return it }
-        if (!hasPermission(context)) return null
-        val loc = location(context) ?: return cache
-        val lat = (loc.latitude * 10).roundToInt() / 10.0
-        val lon = (loc.longitude * 10).roundToInt() / 10.0
+    /**
+     * Finds places by name. "Vastrapur, Ahmedabad" searches for "Vastrapur" and prefers results
+     * whose region or country mentions "Ahmedabad".
+     */
+    suspend fun search(query: String): List<Place> = withContext(Dispatchers.IO) {
+        val parts = query.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return@withContext emptyList()
+        val name = URLEncoder.encode(parts[0], "UTF-8")
+        val hints = parts.drop(1).map { it.lowercase() }
+        runCatching {
+            val arr = get("https://geocoding-api.open-meteo.com/v1/search?name=$name&count=20&language=en&format=json")
+                .optJSONArray("results") ?: return@runCatching emptyList()
+            (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
+                val detail = listOf("admin3", "admin2", "admin1", "country").mapNotNull { k ->
+                    o.optString(k).takeIf { it.isNotBlank() }
+                }.distinct().joinToString(", ")
+                Place(o.getString("name"), detail, o.getDouble("latitude"), o.getDouble("longitude"))
+            }.sortedByDescending { p -> hints.count { h -> p.detail.lowercase().contains(h) } }.take(8)
+        }.getOrDefault(emptyList())
+    }
+
+    /** Cached for 30 minutes. Null with no place picked or no network. */
+    suspend fun current(place: Place?): WeatherNow? {
+        if (place == null) return null
+        val key = place.encode()
+        cache?.let { if (cacheFor == key && System.currentTimeMillis() - it.fetchedAt < 30 * 60_000L) return it }
         return withContext(Dispatchers.IO) {
             runCatching {
-                val conn = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code,is_day")
-                    .openConnection() as HttpURLConnection
-                conn.connectTimeout = 10_000
-                conn.readTimeout = 10_000
-                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).getJSONObject("current")
+                val json = get("https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&current=temperature_2m,weather_code,is_day")
+                    .getJSONObject("current")
                 WeatherNow(
                     condition = describe(json.optInt("weather_code"), json.optInt("is_day", 1) == 1),
                     tempC = json.optDouble("temperature_2m").roundToInt(),
                     fetchedAt = System.currentTimeMillis(),
-                ).also { cache = it }
-            }.getOrElse { cache }
+                    place = place.name,
+                ).also { cache = it; cacheFor = key }
+            }.getOrElse { cache?.takeIf { cacheFor == key } }
         }
-    }
-
-    @Suppress("MissingPermission")
-    private suspend fun location(context: Context): Location? {
-        val lm = context.getSystemService(LocationManager::class.java) ?: return null
-        val last = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER, LocationManager.FUSED_PROVIDER)
-            .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-            .maxByOrNull { it.time }
-        if (last != null && System.currentTimeMillis() - last.time < 6 * 3600_000L) return last
-        val provider = LocationManager.NETWORK_PROVIDER.takeIf { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
-            ?: return last
-        val fresh = withTimeoutOrNull(8000) {
-            suspendCancellableCoroutine { cont ->
-                val signal = CancellationSignal()
-                cont.invokeOnCancellation { signal.cancel() }
-                runCatching {
-                    lm.getCurrentLocation(provider, signal, context.mainExecutor) { cont.resume(it) }
-                }.onFailure { cont.resume(null) }
-            }
-        }
-        return fresh ?: last
     }
 
     /** WMO weather codes, in plain words. */

@@ -70,6 +70,9 @@ data class SettingsState(
     val edgeBackLeft: Boolean = true,
     val quickhacks: Boolean = false,
     val glyphIcons: Boolean = true,
+    val weatherPlace: String = "",
+    val purgeKeepCount: Int = 0,
+    val purgeForceCount: Int = 0,
 )
 
 class SettingsActions(
@@ -99,6 +102,8 @@ class SettingsActions(
     val onEdgeBackLeft: (Boolean) -> Unit = {},
     val onQuickhacks: (Boolean) -> Unit = {},
     val onGlyphIcons: (Boolean) -> Unit = {},
+    val onPickPlace: () -> Unit = {},
+    val onPurgeRules: () -> Unit = {},
 )
 
 @Composable
@@ -160,13 +165,21 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
             if (neon) {
                 Toggle("Glyph icons", "Every app as a single-colour glyph in a hex badge.", state.glyphIcons, actions.onGlyphIcons)
                 Toggle("Quickhacks bar", "Your home apps in a row above the music panel.", state.quickhacks, actions.onQuickhacks)
+                Item(
+                    "Weather district",
+                    state.weatherPlace.ifBlank { "Not set. Search for your area; no location permission or GPS is used." },
+                ) { FilledTonalButton(onClick = actions.onPickPlace) { Text(if (state.weatherPlace.isBlank()) "Set" else "Change") } }
+                Item(
+                    "RAM purge rules",
+                    "Tap the RAM bar to stop background apps. Never clear: ${state.purgeKeepCount}. Always clear: ${state.purgeForceCount}. Cool Launcher is never cleared.",
+                ) { FilledTonalButton(onClick = actions.onPurgeRules) { Text("Edit") } }
             } else {
                 Toggle("Monochrome app icons", "Show every app icon in greyscale, in the drawer and on home.", state.monoIcons, actions.onMonoIcons)
             }
             if (state.look == dev.coollauncher.data.Look.Expressive) Toggle("Themed icons on home", "Tint home screen icons to match your colors, where the app supports it.", state.themedIcons, actions.onThemedIcons)
             Toggle(
                 "Hide navigation bar",
-                "Hides the bar on the home screen. Swipe in from the bottom edge to show it briefly.",
+                "Hides the bar on the home screen and in the app drawer. Swipe in from the bottom edge to show it briefly. The keyboard and other apps can still bring it back; Android doesn't let a launcher hide it there.",
                 state.hideNavBar,
                 actions.onHideNavBar,
             )

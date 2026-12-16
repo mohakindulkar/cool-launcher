@@ -3,39 +3,79 @@ package dev.coollauncher.system
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.provider.Settings
 import dev.coollauncher.edge.ShizukuState
 import dev.coollauncher.edge.ShizukuTasks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+data class PurgeResult(val freedBytes: Long, val stopped: Int, val viaShizuku: Boolean)
+
 /**
  * Clears background apps to free memory, from the RAM bar.
  *
- * With Shizuku: `am kill-all`, which stops every background process the system considers
- * safe to stop (never the app on screen, and never system services).
- * Without it: Android lets an app stop other apps' cached background processes one package
- * at a time, which frees less but still helps.
+ * With Shizuku it does what "Clear all" in Recents plus a force stop would do: every app in
+ * Recents is removed from Recents and force-stopped, the apps on your "always clear" list are
+ * force-stopped too, and then the system drops every other cached process (`am kill-all`).
+ * Without Shizuku, Android only lets an app stop other apps' cached background processes.
+ *
+ * Never touched: Cool Launcher, your home app, Shizuku, the keyboard, the music app that's
+ * playing, persistent system apps, and anything on your "never clear" list.
  */
 object RamCleaner {
-    /** Bytes freed (0 if nothing changed). */
-    suspend fun clear(context: Context): Long = withContext(Dispatchers.IO) {
-        val am = context.getSystemService(ActivityManager::class.java) ?: return@withContext 0L
+    suspend fun clear(
+        context: Context,
+        neverClear: Set<String>,
+        alwaysClear: Set<String>,
+        playingPackage: String?,
+    ): PurgeResult = withContext(Dispatchers.IO) {
+        val am = context.getSystemService(ActivityManager::class.java) ?: return@withContext PurgeResult(0, 0, false)
         fun avail() = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
         val before = avail()
-        val viaShizuku = ShizukuTasks.state(context) == ShizukuState.Ready && ShizukuTasks.shell("am kill-all") != null
-        if (!viaShizuku) {
-            val keep = homePackages(context) + context.packageName
-            context.packageManager.getInstalledApplications(0)
-                .map { it.packageName }
-                .filter { it !in keep }
-                .forEach { runCatching { am.killBackgroundProcesses(it) } }
+        val pm = context.packageManager
+        val keep = buildSet {
+            addAll(neverClear)
+            add(context.packageName)
+            add(ShizukuTasks.SHIZUKU_PACKAGE)
+            add("com.android.systemui")
+            addAll(homePackages(context))
+            playingPackage?.let(::add)
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+                ?.substringBefore('/')?.let(::add)
         }
-        delay(900) // let the system reclaim the memory before measuring
-        (avail() - before).coerceAtLeast(0L)
+        fun persistent(pkg: String) = runCatching {
+            pm.getApplicationInfo(pkg, 0).flags and ApplicationInfo.FLAG_PERSISTENT != 0
+        }.getOrDefault(true)
+
+        var stopped = 0
+        val shizuku = ShizukuTasks.state(context) == ShizukuState.Ready
+        if (shizuku) {
+            val tasks = runCatching { ShizukuTasks.recentTasks(context, max = 60) }.getOrDefault(emptyList())
+            val targets = LinkedHashSet<String>()
+            for (t in tasks) {
+                if (t.packageName in keep || persistent(t.packageName)) continue
+                ShizukuTasks.removeTask(t.taskId)
+                targets += t.packageName
+            }
+            targets += alwaysClear.filter { it !in keep }
+            for (pkg in targets) {
+                if (ShizukuTasks.shell("am force-stop $pkg") != null) stopped++
+            }
+            ShizukuTasks.shell("am kill-all")
+        } else {
+            val targets = pm.getInstalledApplications(0)
+                .filter { it.packageName !in keep && it.flags and ApplicationInfo.FLAG_PERSISTENT == 0 }
+                .map { it.packageName }
+            for (pkg in targets) runCatching { am.killBackgroundProcesses(pkg) }
+            stopped = targets.size
+        }
+        delay(1200) // let the system reclaim the memory before measuring
+        PurgeResult((avail() - before).coerceAtLeast(0L), stopped, shizuku)
     }
 
     private fun homePackages(context: Context): Set<String> =
         context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
-            .mapTo(HashSet()) { it.activityInfo.packageName }
+            .mapTo(HashSet()) { it.activityInfo.packageName } - "com.android.settings"
 }

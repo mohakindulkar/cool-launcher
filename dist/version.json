@@ -1,10 +1,15 @@
 {
-  "versionCode": 19,
-  "versionName": "0.4.5",
-  "sizeBytes": 3497773,
-  "notes": "Back along the whole strip, and a RAM purge.",
+  "versionCode": 20,
+  "versionName": "0.4.6",
+  "sizeBytes": 3514137,
+  "notes": "Real RAM purge with never/always-clear rules, weather by district search (no location), full-edge back strips, no white bar in drawer search, nav bar hidden in drawer",
   "changes": [
-    "With Shizuku, back works along the full edge strip, not just its middle (raises Android's 200dp edge limit)",
-    "Tap the RAM bar to clear background apps and see how much memory was freed"
+    "RAM bar purge now removes apps from Recents and force-stops them via Shizuku, then clears cached processes; Cool Launcher, keyboard, Shizuku and playing music are never touched",
+    "RAM purge rules in Ripperdoc: Never clear / Always clear per app",
+    "Greeting turns into 'Quickhack applied // Clearing RAM' while purging",
+    "Weather: search your district (e.g. Vastrapur, Ahmedabad) instead of location permission",
+    "Edge strips now cover 86% of each side so back works almost the whole edge",
+    "Status bar stays visible in the drawer so the keyboard no longer flashes a white bar",
+    "Hide navigation bar now also applies in the app drawer"
   ]
 }

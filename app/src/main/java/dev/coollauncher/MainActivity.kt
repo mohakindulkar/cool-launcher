@@ -228,13 +228,15 @@ private fun LauncherApp(vm: LauncherViewModel) {
 
     var ramPurging by remember { mutableStateOf(false) }
     var ramMessage by remember { mutableStateOf<String?>(null) }
-    var weatherAllowed by remember { mutableStateOf(Weather.hasPermission(context)) }
     var weather by remember { mutableStateOf<WeatherNow?>(null) }
-    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { weatherAllowed = it }
+    val weatherPlace by vm.prefs.weatherPlace.collectAsStateWithLifecycle()
+    val purgeKeep by vm.prefs.purgeKeep.collectAsStateWithLifecycle()
+    val purgeForce by vm.prefs.purgeForce.collectAsStateWithLifecycle()
+    var placeOpen by remember { mutableStateOf(false) }
+    var purgeRulesOpen by remember { mutableStateOf(false) }
     val permissionCallbacks = PermissionCallbacks(
         onSetDefaultHome = { homeRoleLauncher.launch(SystemActions.homeRoleIntent(context)) },
         onRequestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-        onRequestLocation = { locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
         onShizuku = {
             when (shizuku) {
                 ShizukuState.NeedsPermission -> ShizukuTasks.requestPermission()
@@ -262,10 +264,12 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val neonMode = neonModeFor(phone, clockNow.hour)
     val quickhacks by vm.prefs.quickhacks.collectAsStateWithLifecycle()
     val glyphIcons by vm.prefs.glyphIcons.collectAsStateWithLifecycle()
-    LaunchedEffect(weatherAllowed, look) {
+    LaunchedEffect(weatherPlace, look) {
         if (look != Look.Neon) return@LaunchedEffect
+        val place = dev.coollauncher.system.Place.decode(weatherPlace)
+        weather = null
         while (true) {
-            weather = Weather.current(context) ?: weather
+            weather = Weather.current(place)
             delay(30 * 60_000L)
         }
     }
@@ -395,10 +399,11 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 val window = (context as ComponentActivity).window
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                if (hideNav && !drawerOpen) controller.hide(WindowInsetsCompat.Type.navigationBars())
+                if (hideNav) controller.hide(WindowInsetsCompat.Type.navigationBars())
                 else controller.show(WindowInsetsCompat.Type.navigationBars())
                 // Neon: the HUD shows battery and time itself, so the status bar goes.
-                if (look == Look.Neon) controller.hide(WindowInsetsCompat.Type.statusBars())
+                // In the drawer it stays visible: hidden, it pops back as a white strip when the keyboard opens.
+                if (look == Look.Neon && !drawerOpen) controller.hide(WindowInsetsCompat.Type.statusBars())
                 else controller.show(WindowInsetsCompat.Type.statusBars())
                 onDispose { }
             }
@@ -477,8 +482,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         bootKey = bootKey,
                         phone = phone,
                         weather = weather,
-                        canAskWeather = !weatherAllowed,
-                        onAllowWeather = { locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+                        hasPlace = weatherPlace.isNotBlank(),
+                        onPickPlace = { placeOpen = true },
                         showQuickhacks = quickhacks,
                         ramPurging = ramPurging,
                         ramMessage = ramMessage,
@@ -486,10 +491,14 @@ private fun LauncherApp(vm: LauncherViewModel) {
                             if (!ramPurging) scope.launch {
                                 ramPurging = true
                                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                val freed = RamCleaner.clear(context)
+                                val started = System.currentTimeMillis()
+                                val r = RamCleaner.clear(context, purgeKeep, purgeForce, nowPlaying?.sessionKey?.substringBefore('|'))
+                                // Keep the quickhack on screen long enough to read.
+                                delay((2200L - (System.currentTimeMillis() - started)).coerceAtLeast(0L))
                                 ramPurging = false
-                                ramMessage = if (freed > 50L shl 20) "FREED %.1f GB".format(freed / 1_073_741_824f) else "ALREADY CLEAN"
-                                delay(2500)
+                                val freed = if (r.freedBytes > 50L shl 20) "FREED %.1f GB".format(r.freedBytes / 1_073_741_824f) else "FREED <0.1 GB"
+                                ramMessage = if (r.viaShizuku) "$freed // ${r.stopped} STOPPED" else "$freed // NO SHIZUKU"
+                                delay(3000)
                                 ramMessage = null
                             }
                         },
@@ -593,6 +602,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     drawerMode, hiddenApps.size, swipeLeftApp, edgeEnabled, edgeService, edgeHandle,
                     shizuku, Updater.currentVersion, update,
                     look = look, accent = accent, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
+                    weatherPlace = dev.coollauncher.system.Place.decode(weatherPlace)?.name.orEmpty(),
+                    purgeKeepCount = purgeKeep.size, purgeForceCount = purgeForce.size,
                     missingPermissions = remember(settingsOpen, isDefaultHome, shizuku) {
                         permissionItems(context, isDefaultHome, shizuku, permissionCallbacks).count { !it.granted && it.need != Need.Optional }
                     },
@@ -640,6 +651,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onEdgeBackLeft = vm.prefs::setEdgeBackLeft,
                     onQuickhacks = vm.prefs::setQuickhacks,
                     onGlyphIcons = vm.prefs::setGlyphIcons,
+                    onPickPlace = { placeOpen = true },
+                    onPurgeRules = { purgeRulesOpen = true },
                     onPermissions = { settingsOpen = false; permissionsOpen = true },
                 ),
                 onDismiss = { settingsOpen = false },
@@ -647,6 +660,23 @@ private fun LauncherApp(vm: LauncherViewModel) {
         }
         if (permissionsOpen) {
             PermissionsSheet(isDefaultHome, shizuku, permissionCallbacks, onDismiss = { permissionsOpen = false })
+        }
+        if (placeOpen) {
+            dev.coollauncher.ui.settings.PlacePickerDialog(
+                current = dev.coollauncher.system.Place.decode(weatherPlace)?.name.orEmpty(),
+                onPick = { vm.prefs.setWeatherPlace(it.encode()) },
+                onClear = { vm.prefs.setWeatherPlace("") },
+                onDismiss = { placeOpen = false },
+            )
+        }
+        if (purgeRulesOpen) {
+            dev.coollauncher.ui.settings.PurgeRulesSheet(
+                apps = (visibleApps + hiddenApps).filter { it.component.packageName != context.packageName },
+                keep = purgeKeep,
+                force = purgeForce,
+                onRule = vm.prefs::setPurgeRule,
+                onDismiss = { purgeRulesOpen = false },
+            )
         }
         if (hiddenOpen) {
             HiddenAppsSheet(

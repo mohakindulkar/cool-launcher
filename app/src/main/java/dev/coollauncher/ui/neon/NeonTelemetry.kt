@@ -255,20 +255,35 @@ fun RamBar(
 
 /** "Good evening, Night City" and the weather, or a tap to allow location for it. */
 @Composable
-fun GreetingLine(greeting: String, weather: WeatherNow?, canAskWeather: Boolean, onAllowWeather: () -> Unit) {
+fun GreetingLine(
+    greeting: String,
+    weather: WeatherNow?,
+    hasPlace: Boolean,
+    onPickPlace: () -> Unit,
+    purging: Boolean = false,
+) {
     val c = LocalNeon.current
-    Column {
-        DecodeText("$greeting, Night City", NeonType.title.copy(fontSize = 22.sp, lineHeight = 24.sp), c.text)
-        val line = when {
-            weather != null -> "${weather.condition} // ${weather.tempC}°C"
-            canAskWeather -> "Tap to show the weather"
-            else -> "Weather unavailable"
+    // A purge swaps the greeting for the quickhack, glitching in and out.
+    Glitch(trigger = purging) {
+        Column {
+            DecodeText(
+                if (purging) "Quickhack applied" else "$greeting, Night City",
+                NeonType.title.copy(fontSize = 22.sp, lineHeight = 24.sp),
+                if (purging) c.alert else c.text,
+            )
+            val line = when {
+                purging -> "Clearing RAM // stopping background apps"
+                weather != null -> "${weather.condition} // ${weather.tempC}°C" + (if (weather.place.isNotBlank()) " // ${weather.place}" else "")
+                !hasPlace -> "Tap to set your district for weather"
+                else -> "Weather unavailable // tap to change district"
+            }
+            Text(
+                line,
+                style = NeonType.readoutLarge.copy(letterSpacing = 0.6.sp),
+                color = if (purging) c.alert else if (weather != null) c.signal else c.dim,
+                maxLines = 1,
+                modifier = if (purging) Modifier else Modifier.clickable(onClickLabel = "Set weather place", onClick = onPickPlace),
+            )
         }
-        Text(
-            line,
-            style = NeonType.readoutLarge.copy(letterSpacing = 0.6.sp),
-            color = if (weather != null) c.signal else c.dim,
-            modifier = if (weather == null && canAskWeather) Modifier.clickable(onClickLabel = "Allow location for weather", onClick = onAllowWeather) else Modifier,
-        )
     }
 }

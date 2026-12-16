@@ -64,6 +64,12 @@ class EdgeUiState {
 /** How far you pull in before Back will fire on release. */
 private const val BACK_ARM_DP = 44f
 
+/**
+ * How much of the screen's height each edge strip covers, centred. Back works anywhere on it;
+ * outside it, Funtouch's own back gesture takes over.
+ */
+private const val EDGE_STRIP_FRACTION = 0.86f
+
 class EdgeBarService : AccessibilityService() {
     private lateinit var wm: WindowManager
     private val main = Handler(Looper.getMainLooper())
@@ -202,7 +208,7 @@ class EdgeBarService : AccessibilityService() {
         val screenH = resources.displayMetrics.heightPixels
         val params = WindowManager.LayoutParams(
             dp(20f).toInt(),
-            (screenH * 0.42f).toInt(),
+            (screenH * EDGE_STRIP_FRACTION).toInt(),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -210,7 +216,6 @@ class EdgeBarService : AccessibilityService() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            y = -dp(40f).toInt()
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             HighRefresh.bestModeId(this@EdgeBarService)?.let { preferredDisplayModeId = it }
         }
@@ -226,7 +231,7 @@ class EdgeBarService : AccessibilityService() {
         val screenH = resources.displayMetrics.heightPixels
         val params = WindowManager.LayoutParams(
             dp(18f).toInt(),
-            (screenH * 0.42f).toInt(),
+            (screenH * EDGE_STRIP_FRACTION).toInt(),
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -234,7 +239,6 @@ class EdgeBarService : AccessibilityService() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            y = -dp(40f).toInt()
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         val view = HandleView(this, fromLeft = true)
@@ -444,7 +448,8 @@ class EdgeBarService : AccessibilityService() {
             if (alphaLevel <= 0f) return
             paint.alpha = (alphaLevel * 255).toInt()
             val w = service.dp(4f)
-            val h = height * 0.3f
+            // The visible pill stays its old size; the touch area around it is much taller.
+            val h = resources.displayMetrics.heightPixels * 0.13f
             val left = if (fromLeft) service.dp(3f) else width - w - service.dp(3f)
             val top = (height - h) / 2f
             canvas.drawRoundRect(RectF(left, top, left + w, top + h), w, w, paint)
