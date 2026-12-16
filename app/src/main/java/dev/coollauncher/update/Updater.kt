@@ -44,6 +44,11 @@ object Updater {
     val currentVersion: String get() = BuildConfig.VERSION_NAME
 
     private const val CONTENTS = "https://api.github.com/repos/$REPO/contents"
+    /**
+     * raw.githubusercontent.com serves repo files from GitHub's CDN and doesn't count against the
+     * API's 60-requests-an-hour limit, which phones behind a carrier's shared IP hit easily.
+     */
+    private const val RAW = "https://raw.githubusercontent.com/$REPO/claude/ecstatic-keller-eerrwb"
     private var lastCheck = 0L
 
     /** [quiet]: a background check (at most every few hours) that never shows "Checking…" or errors. */
@@ -65,7 +70,12 @@ object Updater {
 
     /** dist/version.json in the repo; null if the repo has none. */
     private fun checkRepo(): UpdateState? {
-        val conn = open("$CONTENTS/dist/version.json")
+        // CDN first; the API only if the CDN can't be reached or doesn't have the file.
+        val raw = try {
+            open("$RAW/dist/version.json?t=${System.currentTimeMillis() / 60_000}").takeIf { it.responseCode == 200 }
+        } catch (_: IOException) { null }
+        val conn = raw ?: open("$CONTENTS/dist/version.json")
+        val apkUrl = if (raw != null) "$RAW/dist/CoolLauncher.apk" else "$CONTENTS/dist/CoolLauncher.apk"
         return when (conn.responseCode) {
             200 -> {
                 val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -76,7 +86,7 @@ object Updater {
                     append(json.optString("notes").trim())
                     changes.forEach { append("\n• ").append(it) }
                 }.trim()
-                if (code > BuildConfig.VERSION_CODE) UpdateState.Available(Release(name, notes, "$CONTENTS/dist/CoolLauncher.apk", json.optLong("sizeBytes")))
+                if (code > BuildConfig.VERSION_CODE) UpdateState.Available(Release(name, notes, apkUrl, json.optLong("sizeBytes")))
                 else UpdateState.UpToDate
             }
             404 -> null
@@ -155,7 +165,10 @@ object Updater {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val out = File(dir, "cool-launcher-${release.version}.apk")
-        val conn = open(release.apkUrl)
+        var conn = open(release.apkUrl)
+        if (conn.responseCode != 200 && release.apkUrl.startsWith(RAW)) {
+            conn = open(release.apkUrl.replace(RAW, CONTENTS))
+        }
         if (conn.responseCode != 200) throw IOException("HTTP ${conn.responseCode}")
         val total = conn.contentLengthLong.takeIf { it > 0 } ?: release.sizeBytes
         conn.inputStream.use { input ->

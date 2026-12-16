@@ -1,11 +1,10 @@
 {
-  "versionCode": 10,
-  "versionName": "0.3.7",
-  "sizeBytes": 3449249,
-  "notes": "Back gesture haptics, lighter switching ticks",
+  "versionCode": 11,
+  "versionName": "0.3.8",
+  "sizeBytes": 3449253,
+  "notes": "Update checks no longer hit GitHub's rate limit.",
   "changes": [
-    "Back vibrates when it arms, like the system gesture, with a softer buzz if you pull back out",
-    "App switching ticks are lighter",
-    "Includes 0.3.6: switcher on both edges, closed apps drop out"
+    "Updates are checked and downloaded from GitHub's file CDN, which isn't limited to 60 checks an hour",
+    "Falls back to the GitHub API if the CDN can't be reached"
   ]
 }
