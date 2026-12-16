@@ -49,7 +49,7 @@ import dev.coollauncher.ui.theme.LauncherTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val SLOT = 46.dp // matches the 46dp finger step, so the chosen app stays under your finger
+internal val SLOT = 46.dp // matches the 46dp finger step, so the chosen app stays under your finger
 
 @Composable
 fun EdgePanel(ui: EdgeUiState) {
@@ -60,9 +60,15 @@ fun EdgePanel(ui: EdgeUiState) {
     val gesture = ui.active || ui.backProgress > 0f
     val palette = remember(gesture) { Palette.entries.getOrElse(sp.getInt("palette", 0)) { Palette.Wallpaper } }
     val look = remember(gesture) { dev.coollauncher.data.Look.entries.getOrElse(sp.getInt("look", 0)) { dev.coollauncher.data.Look.Expressive } }
-    val accent = remember(gesture) { dev.coollauncher.data.Accent.entries.getOrElse(sp.getInt("accent", 0)) { dev.coollauncher.data.Accent.Acid } }
+    val accent = remember(gesture) {
+        dev.coollauncher.data.Accent.entries.getOrElse(sp.getInt("accent", dev.coollauncher.data.Accent.Auto.ordinal)) { dev.coollauncher.data.Accent.Auto }
+    }
+    val mode = remember(gesture) {
+        dev.coollauncher.system.neonModeFor(dev.coollauncher.system.phoneStateNow(context), java.time.LocalTime.now().hour)
+    }
+    val neon = look == dev.coollauncher.data.Look.Neon
     val themed: @Composable (@Composable () -> Unit) -> Unit = { content ->
-        if (look == dev.coollauncher.data.Look.Neon) dev.coollauncher.ui.neon.NeonTheme(accent, content) else LauncherTheme(palette, content)
+        if (neon) dev.coollauncher.ui.neon.NeonTheme(accent, mode, content) else LauncherTheme(palette, content)
     }
     themed {
         Box(Modifier.fillMaxSize()) {
@@ -71,7 +77,7 @@ fun EdgePanel(ui: EdgeUiState) {
                 spring(dampingRatio = 0.72f, stiffness = 520f),
                 label = "rail",
             )
-            if (appear > 0.01f && ui.items.isNotEmpty()) Rail(ui, appear)
+            if (appear > 0.01f && ui.items.isNotEmpty()) { if (neon) NeonRail(ui, appear) else Rail(ui, appear) }
             if (ui.backProgress > 0.01f) {
                 if (look == dev.coollauncher.data.Look.Neon) NeonBackBubble(ui.backProgress, ui.backAnchorY, ui.backFromLeft)
                 else BackBubble(ui.backProgress, ui.backAnchorY, ui.backFromLeft)

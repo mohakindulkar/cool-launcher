@@ -15,7 +15,8 @@ enum class DrawerMode(val label: String) { Groups("Groups"), AtoZ("A–Z") }
 /** The whole launcher's visual language. */
 enum class Look(val label: String) { Expressive("Expressive"), Neon("Neon") }
 
-enum class Accent(val label: String) { Acid("Acid"), Ice("Ice"), Blood("Blood") }
+/** Auto follows the phone's state (normal, critical battery or heat, night); the rest are fixed. */
+enum class Accent(val label: String) { Acid("Acid"), Ice("Ice"), Blood("Blood"), Auto("Auto") }
 
 enum class NeonClock(val label: String) { Hud("HUD"), Ring("Ring"), Stack("Stack") }
 
@@ -67,13 +68,23 @@ class Prefs(context: Context) {
     val look = lookPref.state
     fun setLook(v: Look) = lookPref.set(v)
 
-    private val accentPref = enumPref("accent", Accent.entries, Accent.Acid)
+    private val accentPref = enumPref("accent", Accent.entries, Accent.Auto)
     val accent = accentPref.state
     fun setAccent(v: Accent) = accentPref.set(v)
 
     private val neonClockPref = enumPref("neon_clock", NeonClock.entries, NeonClock.Hud)
     val neonClock = neonClockPref.state
     fun setNeonClock(v: NeonClock) = neonClockPref.set(v)
+
+    private val quickhacksPref = boolPref("quickhacks", false)
+    /** The Neon home's app bar above the music panel. Off unless you turn it on. */
+    val quickhacks = quickhacksPref.state
+    fun setQuickhacks(v: Boolean) = quickhacksPref.set(v)
+
+    private val glyphIconsPref = boolPref("neon_glyph_icons", true)
+    /** Neon look: app icons as single-colour glyphs in hex badges. */
+    val glyphIcons = glyphIconsPref.state
+    fun setGlyphIcons(v: Boolean) = glyphIconsPref.set(v)
 
     private val monoIcons = boolPref("mono_icons", false)
     val monochromeIcons = monoIcons.state

@@ -1,13 +1,14 @@
 {
-  "versionCode": 13,
-  "versionName": "0.3.10",
-  "sizeBytes": 3465741,
-  "notes": "Switcher fixes.",
+  "versionCode": 14,
+  "versionName": "0.4.0",
+  "sizeBytes": 3497845,
+  "notes": "0.4: Night City look.",
   "changes": [
-    "Removed the \"Keep this app\" label; the first slot now shows the app's name",
-    "On the home screen, the first slot opens your most recent app",
-    "Only apps you actually opened are listed, never background ones",
-    "Until it has seen Recents once, the switcher says OPEN RECENTS ONCE TO SYNC",
-    "Remembers the list across updates and restarts"
+    "Battery health bar with 10-second glitches, RAM bar, greeting and weather",
+    "Auto palette: normal, critical (low battery or hot) and night modes",
+    "Chakra Petch clock, status bar hidden, Radioport at the bottom, optional Quickhacks bar",
+    "Glyph icons in hex badges, target-lock app launch, glitch tears on the drawer and groups",
+    "Sandevistan switcher: Neon rail, uses Shizuku's exact Recents list, Shizuku errors shown in Permissions",
+    "Street names: Ripperdoc, Vault, Inventory, Radioport, Patches"
   ]
 }

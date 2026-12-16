@@ -68,6 +68,8 @@ data class SettingsState(
     val monoIcons: Boolean = false,
     val missingPermissions: Int = 0,
     val edgeBackLeft: Boolean = true,
+    val quickhacks: Boolean = false,
+    val glyphIcons: Boolean = true,
 )
 
 class SettingsActions(
@@ -95,6 +97,8 @@ class SettingsActions(
     val onMonoIcons: (Boolean) -> Unit = {},
     val onPermissions: () -> Unit = {},
     val onEdgeBackLeft: (Boolean) -> Unit = {},
+    val onQuickhacks: (Boolean) -> Unit = {},
+    val onGlyphIcons: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -103,11 +107,14 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
+        // Neon names its sections after the street; each still says plainly what it does.
+        val neon = state.look == dev.coollauncher.data.Look.Neon
+        fun nm(street: String, plain: String) = if (neon) street else plain
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp),
         ) {
             Text(
-                "Home screen",
+                nm("Ripperdoc", "Home screen"),
                 style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
             )
@@ -120,15 +127,15 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
             }
 
             Item(
-                "Permissions",
+                nm("Cyberware permissions", "Permissions"),
                 if (state.missingPermissions == 0) "Everything the launcher can use is allowed."
                 else "${state.missingPermissions} not allowed yet. The edge bar and music panel need some of them.",
             ) { FilledTonalButton(onClick = actions.onPermissions) { Text("Review") } }
 
             Label("Look")
-            Choice(dev.coollauncher.data.Look.entries, state.look, { it.label }, actions.onLook)
+            Choice(dev.coollauncher.data.Look.entries, state.look, { if (it == dev.coollauncher.data.Look.Neon) "Night City" else it.label }, actions.onLook)
             Hint(
-                if (state.look == dev.coollauncher.data.Look.Neon) "Neon: dark HUD panels, cut corners, one bright accent and glitchy motion."
+                if (state.look == dev.coollauncher.data.Look.Neon) "Night City: a HUD with battery health, RAM, weather, cut-corner panels and glitchy motion."
                 else "Expressive: Material 3 shapes and colours from your wallpaper."
             )
 
@@ -142,11 +149,20 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
 
             Label("Colors")
             if (state.look == dev.coollauncher.data.Look.Neon) {
-                Choice(dev.coollauncher.data.Accent.entries, state.accent, { it.label }, actions.onAccent)
+                val accents = listOf(dev.coollauncher.data.Accent.Auto) + dev.coollauncher.data.Accent.entries.filter { it != dev.coollauncher.data.Accent.Auto }
+                Choice(accents, state.accent, { it.label }, actions.onAccent)
+                if (state.accent == dev.coollauncher.data.Accent.Auto) {
+                    Hint("Auto: yellow and cyan normally; crimson with warning stripes when the battery is under 15% or the phone runs hot; dim emerald from 11 pm to 6 am.")
+                }
             } else {
                 Choice(Palette.entries, state.palette, { it.label }, actions.onPalette)
             }
-            Toggle("Monochrome app icons", "Show every app icon in greyscale, in the drawer and on home.", state.monoIcons, actions.onMonoIcons)
+            if (neon) {
+                Toggle("Glyph icons", "Every app as a single-colour glyph in a hex badge.", state.glyphIcons, actions.onGlyphIcons)
+                Toggle("Quickhacks bar", "Your home apps in a row above the music panel.", state.quickhacks, actions.onQuickhacks)
+            } else {
+                Toggle("Monochrome app icons", "Show every app icon in greyscale, in the drawer and on home.", state.monoIcons, actions.onMonoIcons)
+            }
             if (state.look == dev.coollauncher.data.Look.Expressive) Toggle("Themed icons on home", "Tint home screen icons to match your colors, where the app supports it.", state.themedIcons, actions.onThemedIcons)
             Toggle(
                 "Hide navigation bar",
@@ -155,11 +171,11 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
                 actions.onHideNavBar,
             )
 
-            Label("App drawer")
+            Label(nm("Inventory (app drawer)", "App drawer"))
             Choice(DrawerMode.entries, state.drawerMode, { it.label }, actions.onDrawerMode)
             Hint("Groups sort your apps into cards by what they're for. Tap a card's name or its small icons to open it. Long-press an app to move it to another group.")
             Item(
-                "Hidden apps",
+                nm("Vault (hidden apps)", "Hidden apps"),
                 if (state.hiddenCount == 0) "None. Long-press empty space in the drawer to see them later."
                 else "${state.hiddenCount} hidden. Long-press empty space in the drawer to open them.",
             ) { FilledTonalButton(onClick = actions.onShowHidden) { Text("Show") } }
@@ -174,7 +190,7 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
                 leading = state.swipeLeftApp?.let { app -> { Image(app.native, contentDescription = null, modifier = Modifier.size(36.dp)) } },
             ) { FilledTonalButton(onClick = actions.onPickSwipeLeft) { Text("Change") } }
 
-            Label("Edge bar")
+            Label(nm("Sandevistan (edge bar)", "Edge bar"))
             Hint("A thin strip on the right edge, in every app. Slide up on it to go back through recent apps, down for home, inward for back. Hold for recents.")
             Toggle("Edge bar", "Show the strip on the right edge.", state.edgeEnabled, actions.onEdgeEnabled)
             Toggle(
@@ -207,7 +223,7 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
             Text("Handle", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 8.dp))
             Choice(EdgeHandle.entries, state.edgeHandle, { it.label }, actions.onEdgeHandle)
 
-            Label("Music card")
+            Label(nm("Radioport (music)", "Music card"))
             Item(
                 "Show what's playing",
                 if (state.mediaAccess) "Allowed" else "Needs notification access. Notifications aren't read.",
@@ -222,7 +238,7 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
                 FilledTonalButton(onClick = actions.onWallpaper) { Text("Choose") }
             }
 
-            Label("Updates")
+            Label(nm("Patches (updates)", "Updates"))
             UpdateSection(state.version, state.update, actions)
         }
     }

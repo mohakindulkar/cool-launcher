@@ -57,6 +57,13 @@ import kotlin.random.Random
  * decodes into place, digits glitch when they change, a faint scan line drifts down.
  */
 
+/**
+ * What the phone is doing, which in the Auto palette decides the colours:
+ * Nominal (acid yellow and cyan), Critical (low battery or running hot: crimson, hazard
+ * stripes, jittery scan lines) and Netrunner (late at night: dim emerald, no bloom).
+ */
+enum class NeonMode { Nominal, Critical, Netrunner }
+
 @Immutable
 data class NeonColors(
     val accent: Color,
@@ -70,35 +77,46 @@ data class NeonColors(
     val line: Color,
     val text: Color,
     val dim: Color,
-)
+    val mode: NeonMode = NeonMode.Nominal,
+) {
+    val critical get() = mode == NeonMode.Critical
+    /** How strong glows and sweeps are; Netrunner turns them down for dark rooms. */
+    val bloom get() = if (mode == NeonMode.Netrunner) 0.35f else 1f
+}
 
-fun neonColors(accent: Accent): NeonColors {
-    val (a, s) = when (accent) {
-        Accent.Acid -> Color(0xFFF2E600) to Color(0xFF00E1F0)
-        Accent.Ice -> Color(0xFF00E1F0) to Color(0xFFFF3FD2)
-        Accent.Blood -> Color(0xFFFF2E57) to Color(0xFFF2E600)
-    }
-    return NeonColors(
-        accent = a,
-        onAccent = Color(0xFF07080A),
-        signal = s,
-        alert = if (accent == Accent.Blood) Color(0xFFF2E600) else Color(0xFFFF2E57),
-        bg = Color(0xFF060709),
-        panel = Color(0xFF0E1014),
-        panelHi = Color(0xFF181B21),
-        line = Color(0xFF2B2F37),
-        text = Color(0xFFE9E7E2),
-        dim = Color(0xFF7C818B),
+fun neonColors(accent: Accent, mode: NeonMode = NeonMode.Nominal): NeonColors {
+    val base = NeonColors(
+        accent = Color(0xFFFCEE09), onAccent = Color(0xFF050505), signal = Color(0xFF00F0FF), alert = Color(0xFFFF003C),
+        bg = Color(0xFF050505), panel = Color(0xFF0C0D10), panelHi = Color(0xFF16181D), line = Color(0xFF2A2D33),
+        text = Color(0xFFE9E7E2), dim = Color(0xFF7C818B),
     )
+    return when (accent) {
+        Accent.Auto -> when (mode) {
+            NeonMode.Nominal -> base
+            NeonMode.Critical -> base.copy(
+                accent = Color(0xFFFF003C), signal = Color(0xFFFF5C7A), alert = Color(0xFFFCEE09),
+                panel = Color(0xFF120508), panelHi = Color(0xFF1E0A0F), line = Color(0xFF4A1420), mode = mode,
+            )
+            NeonMode.Netrunner -> base.copy(
+                accent = Color(0xFF00C47A), signal = Color(0xFF0F8F72), alert = Color(0xFF9E3550), onAccent = Color(0xFF000000),
+                bg = Color(0xFF000000), panel = Color(0xFF040807), panelHi = Color(0xFF0A120F), line = Color(0xFF15261F),
+                text = Color(0xFFA9B8B0), dim = Color(0xFF55645C), mode = mode,
+            )
+        }
+        Accent.Acid -> base
+        Accent.Ice -> base.copy(accent = Color(0xFF00F0FF), signal = Color(0xFFFF3FD2))
+        Accent.Blood -> base.copy(accent = Color(0xFFFF003C), signal = Color(0xFFFCEE09), alert = Color(0xFFFCEE09))
+    }
 }
 
 val LocalNeon = staticCompositionLocalOf { neonColors(Accent.Acid) }
 
 object NeonType {
+    /** Chakra Petch: its letters have 45° cut corners, like every panel in this look. */
     val display = FontFamily(
-        Font(R.font.rajdhani_medium, FontWeight.Medium),
-        Font(R.font.rajdhani_semibold, FontWeight.SemiBold),
-        Font(R.font.rajdhani_bold, FontWeight.Bold),
+        Font(R.font.chakra_petch_medium, FontWeight.Medium),
+        Font(R.font.chakra_petch_semibold, FontWeight.SemiBold),
+        Font(R.font.chakra_petch_bold, FontWeight.Bold),
     )
     val mono = FontFamily(
         Font(R.font.jetbrains_mono, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
@@ -165,8 +183,8 @@ val NeonShapes = Shapes(
 
 /** Material components (sheets, dialogs, menus) dressed in the Neon colours, type and cut corners. */
 @Composable
-fun NeonTheme(accent: Accent, content: @Composable () -> Unit) {
-    val c = remember(accent) { neonColors(accent) }
+fun NeonTheme(accent: Accent, mode: NeonMode = NeonMode.Nominal, content: @Composable () -> Unit) {
+    val c = remember(accent, mode) { neonColors(accent, mode) }
     CompositionLocalProvider(LocalNeon provides c) {
         MaterialTheme(colorScheme = neonScheme(c), typography = remember { neonTypography() }, shapes = NeonShapes, content = content)
     }
@@ -185,6 +203,7 @@ fun Modifier.hudFrame(
     cut: Dp = 14.dp,
     fill: Color = Color.Transparent,
     bracket: Dp = 14.dp,
+    hazard: Boolean = false,
 ): Modifier = drawWithCache {
     val c = cut.toPx()
     val b = bracket.toPx()
@@ -197,6 +216,18 @@ fun Modifier.hudFrame(
     }
     onDrawBehind {
         if (fill != Color.Transparent) drawPath(outline, fill)
+        if (hazard) {
+            // Critical: a band of warning stripes along the top edge instead of a smooth border.
+            val band = 5.dp.toPx()
+            val step = 9.dp.toPx()
+            clipRect(left = c, top = 0f, right = w, bottom = band) {
+                var x = c - band
+                while (x < w) {
+                    drawPath(Path().apply { moveTo(x, band); lineTo(x + band, 0f); lineTo(x + band + step / 2, 0f); lineTo(x + step / 2, band); close() }, accent)
+                    x += step
+                }
+            }
+        }
         drawPath(outline, line, style = Stroke(hair))
         // Square corners: brackets.
         drawLine(accent, Offset(w - b, 0f), Offset(w, 0f), thick)
@@ -362,4 +393,29 @@ fun rememberBoot(replay: Any?, durationMs: Int = 900): Animatable<Float, *> {
 fun stagger(t: Float, i: Int, n: Int, span: Float = 0.55f): Float {
     val start = if (n <= 1) 0f else (1f - span) * i / (n - 1)
     return ((t - start) / span).coerceIn(0f, 1f)
+}
+
+/**
+ * A digital tear: the content is cut into horizontal slices that jump sideways, with
+ * accent, signal and alert bars flashing across. [amount] 0 draws normally, 1 is the worst.
+ * The pattern steps rather than slides, so it reads as glitching, not wobbling.
+ */
+fun Modifier.neonTear(amount: Float, c: NeonColors): Modifier = drawWithContent {
+    val a = amount.coerceIn(0f, 1f)
+    if (a < 0.02f) { drawContent(); return@drawWithContent }
+    val r = Random((a * 24).toInt() * 7919 + 13)
+    val slices = 14
+    val sh = size.height / slices
+    for (i in 0 until slices) {
+        val dx = if (r.nextFloat() < 0.5f) r.nextInt(-56, 57).dp.toPx() * a else 0f
+        clipRect(top = i * sh, bottom = (i + 1) * sh) { translate(left = dx) { this@drawWithContent.drawContent() } }
+    }
+    val colors = listOf(c.accent, c.signal, c.alert)
+    repeat(5) {
+        val y = r.nextFloat() * size.height
+        val h = r.nextInt(2, 12).dp.toPx() * a
+        val x = r.nextFloat() * size.width * 0.4f
+        drawRect(colors[it % 3].copy(alpha = 0.75f * a * c.bloom.coerceAtLeast(0.5f)),
+            Offset(x, y), androidx.compose.ui.geometry.Size(size.width * (0.3f + r.nextFloat() * 0.7f), h))
+    }
 }

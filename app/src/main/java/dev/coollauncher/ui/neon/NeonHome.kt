@@ -81,6 +81,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.coollauncher.data.AppInfo
 import dev.coollauncher.data.NeonClock
+import dev.coollauncher.system.PhoneState
+import dev.coollauncher.system.WeatherNow
 import dev.coollauncher.media.AudioBars
 import dev.coollauncher.media.NowPlaying
 import dev.coollauncher.ui.clock.nextAlarmText
@@ -110,8 +112,9 @@ class MusicCallbacks(
 )
 
 /**
- * The Neon home screen: a HUD clock, a "now playing" panel with an LED meter, and a dock.
- * Everything wipes in on [bootKey] changes (first show and every Home press).
+ * The Neon home screen, top to bottom: battery as a health bar, RAM cells, a greeting with
+ * the weather, the clock, then (at the bottom, under your thumb) the Radioport music panel
+ * and, if turned on, the Quickhacks bar. Everything wipes in on [bootKey] changes.
  */
 @Composable
 fun NeonHome(
@@ -128,29 +131,69 @@ fun NeonHome(
     onOpenDrawer: () -> Unit,
     bootKey: Any?,
     modifier: Modifier = Modifier,
+    phone: PhoneState = PhoneState(),
+    weather: WeatherNow? = null,
+    canAskWeather: Boolean = false,
+    onAllowWeather: () -> Unit = {},
+    showQuickhacks: Boolean = false,
+    animateTelemetry: Boolean = true,
 ) {
     val c = LocalNeon.current
     val boot = rememberBoot(bootKey, durationMs = 1100).value
+    val now = rememberNow()
     Box(modifier.fillMaxSize()) {
         // Backdrop: the wallpaper, darkened, with scan lines and a slow sweep.
         Box(Modifier.fillMaxSize().background(c.bg.copy(alpha = 0.62f)).scanlines(Color.White.copy(alpha = 0.022f)))
-        ScanSweep(c.accent.copy(alpha = 0.045f), Modifier.fillMaxSize())
+        ScanSweep(c.accent.copy(alpha = 0.045f * c.bloom), Modifier.fillMaxSize())
+        if (c.critical) CriticalJitter(Modifier.fillMaxSize())
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp),
         ) {
-            Spacer(Modifier.height(18.dp))
-            Glitch(trigger = bootKey, Modifier.fillMaxWidth().bootReveal(stagger(boot, 0, 3)), durationMs = 520) {
-                NeonClockFace(face, onFace)
+            Spacer(Modifier.height(14.dp))
+            Glitch(trigger = bootKey, Modifier.fillMaxWidth().bootReveal(stagger(boot, 0, 4)), durationMs = 520) {
+                Column {
+                    HealthBar(phone, animate = animateTelemetry)
+                    Spacer(Modifier.height(6.dp))
+                    RamBar(phone)
+                }
+            }
+            Spacer(Modifier.height(26.dp))
+            Glitch(trigger = bootKey, Modifier.fillMaxWidth().bootReveal(stagger(boot, 1, 4)), durationMs = 480) {
+                Column {
+                    GreetingLine(dev.coollauncher.system.greeting(now.hour), weather, canAskWeather, onAllowWeather)
+                    Spacer(Modifier.height(12.dp))
+                    NeonClockFace(face, onFace)
+                }
             }
             Spacer(Modifier.weight(1f))
-            Glitch(trigger = bootKey, Modifier.bootReveal(stagger(boot, 1, 3)), durationMs = 440) {
+            if (showQuickhacks && favorites.isNotEmpty()) {
+                Glitch(trigger = bootKey, Modifier.bootReveal(stagger(boot, 2, 4)), durationMs = 360) {
+                    NeonDock(favorites, mono, onLaunch, onRemoveFavorite, onAppInfo)
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+            Glitch(trigger = bootKey, Modifier.bootReveal(stagger(boot, 3, 4)), durationMs = 440) {
                 NeonMusic(music, bars, musicCallbacks, replay = bootKey)
             }
-            Spacer(Modifier.height(18.dp))
-            Glitch(trigger = bootKey, Modifier.bootReveal(stagger(boot, 2, 3)), durationMs = 360) {
-                NeonDock(favorites, mono, onLaunch, onRemoveFavorite, onAppInfo)
-            }
-            SwipeHint(onOpenDrawer)
+            Spacer(Modifier.height(14.dp))
+        }
+    }
+}
+
+/** Critical mode: the scan lines shudder now and then, like a failing display. */
+@Composable
+private fun CriticalJitter(modifier: Modifier) {
+    val c = LocalNeon.current
+    val t by rememberInfiniteTransition(label = "crit").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "critT",
+    )
+    Canvas(modifier) {
+        // Mostly still; a burst of offset scan lines in a short window of each cycle.
+        if (t !in 0.62f..0.7f) return@Canvas
+        val r = kotlin.random.Random((t * 400).toInt())
+        repeat(6) {
+            val y = r.nextFloat() * size.height
+            drawRect(c.accent.copy(alpha = 0.12f), Offset(r.nextFloat() * 40f - 20f, y), Size(size.width, r.nextInt(2, 9).toFloat()))
         }
     }
 }
@@ -182,9 +225,9 @@ private fun NeonClockFace(face: NeonClock, onFace: (NeonClock) -> Unit) {
 private val clockDigits = TextStyle(
     fontFamily = NeonType.display,
     fontWeight = FontWeight.Bold,
-    fontSize = 128.sp,
-    lineHeight = 112.sp,
-    letterSpacing = (-2).sp,
+    fontSize = 116.sp,
+    lineHeight = 104.sp,
+    letterSpacing = (-4).sp,
     lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
 )
 
@@ -208,13 +251,6 @@ private fun HudClock(now: LocalDateTime) {
     val (h, m) = hm(now, is24(context))
     val alarm = remember(now.minute) { nextAlarmText(context) }
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).background(c.accent))
-            Spacer(Modifier.width(8.dp))
-            Text("LOCAL TIME", style = NeonType.readout, color = c.dim)
-            Spacer(Modifier.weight(1f))
-            Text(if (is24(context)) "24H" else if (now.hour < 12) "AM" else "PM", style = NeonType.readout, color = c.dim)
-        }
         Spacer(Modifier.height(6.dp))
         Glitch(trigger = glitchTick(now)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -223,9 +259,7 @@ private fun HudClock(now: LocalDateTime) {
                 Text(m, style = clockDigits, color = c.text)
             }
         }
-        Spacer(Modifier.height(10.dp))
-        SecondsTicks(now.second, Modifier.fillMaxWidth().height(14.dp))
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             DecodeText(dateReadout(now), NeonType.readoutLarge, c.text)
             Spacer(Modifier.weight(1f))
@@ -234,28 +268,7 @@ private fun HudClock(now: LocalDateTime) {
                 Text(alarm, style = NeonType.readoutLarge, color = c.accent)
                 Spacer(Modifier.width(12.dp))
             }
-            Text("S%02d".format(now.second), style = NeonType.readoutLarge, color = c.signal)
-        }
-    }
-}
-
-/** Sixty ticks: past seconds lit, the current one tall in the signal colour. */
-@Composable
-private fun SecondsTicks(second: Int, modifier: Modifier) {
-    val c = LocalNeon.current
-    Canvas(modifier) {
-        val step = size.width / 60f
-        val w = (step * 0.45f).coerceAtLeast(1.5f)
-        for (i in 0 until 60) {
-            val x = i * step + step / 2
-            val major = i % 5 == 0
-            val (col, hFrac) = when {
-                i == second -> c.signal to 1f
-                i < second -> c.accent.copy(alpha = if (major) 1f else 0.7f) to (if (major) 0.75f else 0.5f)
-                else -> c.line to (if (major) 0.75f else 0.4f)
-            }
-            val hh = size.height * hFrac
-            drawLine(col, Offset(x, size.height - hh), Offset(x, size.height), w)
+            Text(if (is24(context)) "S%02d".format(now.second) else (if (now.hour < 12) "AM " else "PM ") + "S%02d".format(now.second), style = NeonType.readoutLarge, color = c.signal)
         }
     }
 }
@@ -334,7 +347,7 @@ private fun StackClock(now: LocalDateTime) {
     val context = LocalContext.current
     val (h, m) = hm(now, is24(context))
     val alarm = remember(now.minute) { nextAlarmText(context) }
-    val big = clockDigits.copy(fontSize = 144.sp, lineHeight = 118.sp, letterSpacing = (-4).sp)
+    val big = clockDigits.copy(fontSize = 128.sp, lineHeight = 108.sp, letterSpacing = (-5).sp)
     Row(verticalAlignment = Alignment.Bottom) {
         Glitch(trigger = glitchTick(now)) {
             Column {
@@ -378,22 +391,25 @@ private fun NeonMusic(state: MusicState, bars: AudioBars, cb: MusicCallbacks, re
     Column(
         Modifier
             .fillMaxWidth()
-            .hudFrame(c.line, c.accent, cut = 18.dp, fill = c.panel.copy(alpha = 0.88f))
+            .hudFrame(c.line, c.accent, cut = 18.dp, fill = c.panel.copy(alpha = 0.88f), hazard = c.critical)
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         when (state) {
             is MusicState.Playing -> PlayingPanel(state.now, bars, cb, replay)
             MusicState.Idle -> EmptyPanel(
-                tag = "○ STANDBY", tagColor = c.dim, title = "Nothing playing",
+                tag = "○ RADIOPORT // STANDBY", tagColor = c.dim, title = "Nothing playing",
                 body = "Start a song in any app and it shows up here.",
                 action = "OPEN MUSIC", onAction = cb.onOpenMusicApp, bars = bars,
             )
             MusicState.NoAccess -> EmptyPanel(
-                tag = "!! SIGNAL LOST", tagColor = c.alert, title = "No music access",
+                tag = "!! RADIOPORT // NO SIGNAL", tagColor = c.alert, title = "No music access",
                 body = "Allow notification access so this panel can show and control what's playing. Notifications aren't read.",
                 action = "GRANT ACCESS", onAction = cb.onGrantAccess, bars = bars,
             )
         }
+        // Micro-glyph in the panel's dead corner.
+        Text("SYS.OS // 2.077", style = NeonType.readout.copy(fontSize = 8.sp), color = c.dim.copy(alpha = 0.45f),
+            modifier = Modifier.align(Alignment.End).padding(top = 6.dp))
     }
 }
 
@@ -404,7 +420,7 @@ private fun PlayingPanel(now: NowPlaying, bars: AudioBars, cb: MusicCallbacks, r
         Modifier.fillMaxWidth().clickable(onClickLabel = "Open player", onClick = cb.onOpenPlayer),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (now.isPlaying) "▶ NOW PLAYING" else "❚❚ PAUSED", style = NeonType.readout, color = if (now.isPlaying) c.accent else c.dim)
+        Text(if (now.isPlaying) "▶ RADIOPORT // ON AIR" else "❚❚ RADIOPORT // PAUSED", style = NeonType.readout, color = if (now.isPlaying) c.accent else c.dim)
         Spacer(Modifier.weight(1f))
         Text(now.appLabel.uppercase(), style = NeonType.readout, color = c.dim, maxLines = 1)
     }
@@ -567,14 +583,14 @@ private fun NeonDock(
     if (favorites.isEmpty()) return
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("QUICK ACCESS", style = NeonType.readout, color = c.dim)
+            Text("QUICKHACKS", style = NeonType.readout, color = c.dim)
             Spacer(Modifier.width(10.dp))
             Box(Modifier.weight(1f).height(1.dp).background(c.line))
             Spacer(Modifier.width(10.dp))
-            Text("%02d".format(favorites.size), style = NeonType.readout, color = c.accent)
+            Text("%02d".format(favorites.size.coerceAtMost(5)), style = NeonType.readout, color = c.accent)
         }
         Spacer(Modifier.height(10.dp))
-        favorites.chunked(5).forEach { row ->
+        favorites.take(5).chunked(5).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { app ->
                     var menu by remember { mutableStateOf(false) }
@@ -613,19 +629,3 @@ private fun NeonDock(
     }
 }
 
-@Composable
-private fun SwipeHint(onOpen: () -> Unit) {
-    val c = LocalNeon.current
-    val a by rememberInfiniteTransition(label = "hint").animateFloat(
-        0.35f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "hintA",
-    )
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(34.dp)
-            .clickable(onClickLabel = "Open all apps", onClick = onOpen),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("▲  SWIPE UP  //  APPS", style = NeonType.readout, color = c.accent.copy(alpha = a))
-    }
-}

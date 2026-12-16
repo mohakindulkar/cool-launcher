@@ -10,6 +10,26 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
   <img src="screenshots/drawer_neon.png" width="180" alt="Neon drawer">
 </p>
 
+## What's new in 0.4 (Night City look)
+
+- **Health and RAM bars.** Battery is a health bar, with battery temperature cells under it and
+  "current max" beside it. Every ten seconds it glitches in one of five ways. Below it, RAM
+  cells show memory in use.
+- **Greeting and weather.** "Good evening, Night City" and the current weather from Open-Meteo.
+  This needs approximate location, rounded to about 10 km before it's sent.
+- **Palette that follows the phone (Auto).** Acid yellow and cyan normally. Crimson with warning
+  stripes when the battery is under 15% or the phone runs hot. Dim emerald from 11 pm to 6 am.
+- **Chakra Petch clock**, the status bar hidden, and the music panel (Radioport) at the bottom.
+  The Quickhacks app bar is optional (Settings).
+- **Glyph icons.** Every app is drawn as a single-colour glyph in a hex badge.
+- **Target-lock launch.** A reticle snaps onto the app, a scanline flashes, and the frame expands
+  into the app.
+- **Glitch tears** when the drawer (Inventory) opens and closes, and when a group opens.
+- **Sandevistan switcher.** A Neon-styled edge rail. It uses Shizuku's exact Recents list when
+  Shizuku is connected, and shows any Shizuku error in Permissions.
+- **Street names**, each with a plain description: Ripperdoc (settings), Vault (hidden apps),
+  Inventory (drawer), Radioport (music), Patches (updates).
+
 ## What's new in 0.3
 
 - **Two looks.** *Expressive* (Material 3, the default) or *Neon*, a dark, minimal HUD style
@@ -94,4 +114,4 @@ Screenshots are rendered on the JVM with Robolectric and Roborazzi:
 ./gradlew :app:testDebugUnitTest
 ```
 
-Roboto Flex, Rajdhani and JetBrains Mono are licensed under the SIL Open Font License; see `licenses/`.
+Roboto Flex, Chakra Petch and JetBrains Mono are licensed under the SIL Open Font License; see `licenses/`.

@@ -58,7 +58,7 @@ fun HiddenAppsSheet(apps: List<AppInfo>, onLaunch: (AppInfo) -> Unit, onUnhide: 
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             ListItem(
                 leadingContent = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-                headlineContent = { Text("Hidden apps", style = MaterialTheme.typography.headlineSmall) },
+                headlineContent = { Text(if (dev.coollauncher.ui.neon.LocalNeonLook.current) "Vault" else "Hidden apps", style = MaterialTheme.typography.headlineSmall) },
                 supportingContent = { Text("Tap to open. Long-press to show it in the drawer again.") },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )

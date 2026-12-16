@@ -50,6 +50,7 @@ class PermissionCallbacks(
     val onSetDefaultHome: () -> Unit,
     val onRequestMic: () -> Unit,
     val onShizuku: () -> Unit,
+    val onRequestLocation: () -> Unit = {},
 )
 
 /** Everything the launcher can use, checked live. */
@@ -86,8 +87,16 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
     ) { Permissions.openWriteSettings(context) },
     PermissionItem(
         "Shizuku",
-        "Lets the switcher resume the exact task you left, not just reopen the app.",
+        (context.getSharedPreferences("launcher", 0).getString("shizuku_error", null)
+            ?.let { "Connected, but listing recent apps failed: $it" }
+            ?: "Gives the switcher the system's exact Recents list and resumes the task you left."),
         Need.Optional, shizuku == ShizukuState.Ready, cb.onShizuku,
+    ),
+    PermissionItem(
+        "Approximate location",
+        "Neon look: shows the weather under the greeting. Rounded to about 10 km and sent only to Open-Meteo.",
+        Need.Optional, context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED,
+        cb.onRequestLocation,
     ),
     PermissionItem(
         "Microphone",

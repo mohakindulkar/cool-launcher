@@ -122,9 +122,26 @@ class EdgeBarService : AccessibilityService() {
         })
     }
 
+    /** The real Recents list from Shizuku, refreshed in the background whenever the screen changes. */
+    @Volatile private var shizukuTasks: List<RecentTask>? = null
+    private val refreshTasks = Runnable {
+        if (ShizukuTasks.state(this) != ShizukuState.Ready) { shizukuTasks = null; return@Runnable }
+        io.execute {
+            runCatching { ShizukuTasks.recentTasks(this) }
+                .onSuccess { shizukuTasks = it; prefs.edit().remove("shizuku_error").apply() }
+                .onFailure { e ->
+                    shizukuTasks = null
+                    val root = generateSequence(e) { it.cause }.last()
+                    prefs.edit().putString("shizuku_error", "${root.javaClass.simpleName}: ${root.message}".take(200)).apply()
+                }
+        }
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         watcher.onEvent(event)
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        main.removeCallbacks(refreshTasks)
+        main.postDelayed(refreshTasks, 400)
         val pkg = event.packageName?.toString() ?: return
         if (pkg != "com.android.systemui") foreground = pkg
         if (pkg == "com.android.systemui" || pkg == packageName) {
@@ -254,20 +271,33 @@ class EdgeBarService : AccessibilityService() {
         val front = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull() ?: foreground
         val onHome = front == packageName
         ui.zeroLaunches = onHome
-        val (fallback, synced) = buildFallbackItems(if (onHome) null else front)
-        ui.items = fallback
-        ui.usingShizuku = false
-        ui.hint = if (synced) null else "OPEN RECENTS ONCE TO SYNC"
+        val cached = shizukuTasks
+        if (cached != null && cached.isNotEmpty()) {
+            // Shizuku: the system's own Recents list, already fetched.
+            ui.items = listOf(homeItem()) + cached.map { t -> EdgeItem(label(t.packageName), icon(t.packageName), t, t.packageName) }
+            ui.usingShizuku = true
+            ui.hint = null
+        } else {
+            val (fallback, synced) = buildFallbackItems(if (onHome) null else front)
+            ui.items = fallback
+            ui.usingShizuku = false
+            ui.hint = when {
+                ShizukuTasks.state(this) == ShizukuState.Ready -> "SHIZUKU: NO ANSWER"
+                synced -> null
+                else -> "OPEN RECENTS ONCE TO SYNC"
+            }
+        }
         ui.active = true
+        // Refresh in the background; swap in only if the finger hasn't picked anything yet.
         if (ShizukuTasks.state(this) == ShizukuState.Ready) {
             io.execute {
-                val tasks = runCatching { ShizukuTasks.recentTasks(this) }.getOrNull() ?: return@execute
-                val taskItems = tasks.map { t -> EdgeItem(label(t.packageName), icon(t.packageName), t, t.packageName) }
-                val items = listOf(homeItem()) + taskItems
+                val tasks = runCatching { ShizukuTasks.recentTasks(this) }
+                    .onFailure { e -> prefs.edit().putString("shizuku_error", "${generateSequence(e) { it.cause }.last().javaClass.simpleName}: ${generateSequence(e) { it.cause }.last().message}".take(200)).apply() }
+                    .getOrNull() ?: return@execute
+                shizukuTasks = tasks
+                val items = listOf(homeItem()) + tasks.map { t -> EdgeItem(label(t.packageName), icon(t.packageName), t, t.packageName) }
                 main.post {
-                    // Swap in the real task list only if the finger hasn't picked anything yet;
-                    // otherwise the highlighted slot would suddenly point at a different app.
-                    if (ui.active && tasks.isNotEmpty() && ui.selected == 0) {
+                    if (ui.active && tasks.isNotEmpty() && ui.selected == 0 && items.map { it.pkg } != ui.items.map { it.pkg }) {
                         ui.items = items
                         ui.usingShizuku = true
                         ui.hint = null

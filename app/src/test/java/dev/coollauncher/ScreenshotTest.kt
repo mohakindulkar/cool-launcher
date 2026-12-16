@@ -1,6 +1,7 @@
 package dev.coollauncher
 
 import dev.coollauncher.ui.neon.NeonSwipeReveal
+import dev.coollauncher.ui.neon.neonTear
 import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -179,16 +180,24 @@ class ScreenshotTest {
                         pinned = pinned, look = look)
                 }
             }
-            if (look == Look.Neon) NeonTheme(Accent.Acid, body) else LauncherTheme(Palette.Olive, body)
+            if (look == Look.Neon) NeonTheme(Accent.Auto) {
+                androidx.compose.runtime.CompositionLocalProvider(dev.coollauncher.ui.neon.LocalGlyphIcons provides true, content = body)
+            } else LauncherTheme(Palette.Olive, body)
         }
         compose.mainClock.advanceTimeBy(1500)
         compose.onRoot().captureRoboImage("../screenshots/$name.png")
     }
 
-    private fun neonHome(face: NeonClock, state: MusicState, name: String, accent: Accent = Accent.Acid) {
+    private fun neonHome(
+        face: NeonClock, state: MusicState, name: String, accent: Accent = Accent.Auto,
+        mode: dev.coollauncher.ui.neon.NeonMode = dev.coollauncher.ui.neon.NeonMode.Nominal,
+        phone: dev.coollauncher.system.PhoneState = dev.coollauncher.system.PhoneState(46, false, 33f, 5_200_000_000L, 8_000_000_000L),
+        weather: dev.coollauncher.system.WeatherNow? = dev.coollauncher.system.WeatherNow("Rainy", 18, 0L),
+        quickhacks: Boolean = false,
+    ) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            NeonTheme(accent) {
+            NeonTheme(accent, mode) {
                 Wallpaper {
                     NeonHome(
                         face = face, onFace = {}, music = state, bars = AudioBars(28),
@@ -196,6 +205,8 @@ class ScreenshotTest {
                         favorites = favorites.map(::app), mono = false,
                         onLaunch = { _, _ -> }, onRemoveFavorite = {}, onAppInfo = {}, onOpenDrawer = {},
                         bootKey = 0,
+                        phone = phone, weather = weather, canAskWeather = weather == null,
+                        showQuickhacks = quickhacks, animateTelemetry = false,
                     )
                 }
             }
@@ -204,9 +215,26 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("../screenshots/$name.png")
     }
 
-    @Test fun neonHud() = neonHome(NeonClock.Hud, MusicState.Playing(playing), "neon_hud_playing")
-    @Test fun neonRing() = neonHome(NeonClock.Ring, MusicState.Idle, "neon_ring_idle", Accent.Ice)
-    @Test fun neonStack() = neonHome(NeonClock.Stack, MusicState.NoAccess, "neon_stack_noaccess", Accent.Blood)
+    @Test fun neonHud() = neonHome(NeonClock.Hud, MusicState.Playing(playing), "neon_hud_playing", quickhacks = true)
+    @Test fun neonRing() = neonHome(NeonClock.Ring, MusicState.Idle, "neon_ring_netrunner", mode = dev.coollauncher.ui.neon.NeonMode.Netrunner, weather = null)
+    @Test fun neonStack() = neonHome(NeonClock.Stack, MusicState.NoAccess, "neon_stack_critical", mode = dev.coollauncher.ui.neon.NeonMode.Critical,
+        phone = dev.coollauncher.system.PhoneState(9, false, 44f, 7_100_000_000L, 8_000_000_000L))
+    @Test fun neonHudIdle() = neonHome(NeonClock.Hud, MusicState.Idle, "neon_hud_idle")
+
+    @Test fun neonRail() {
+        compose.mainClock.autoAdvance = false
+        val ui = EdgeUiState().apply {
+            anchorY = 1300f
+            items = listOf(EdgeItem("Home", null, null, null)) +
+                listOf("Spotify", "WhatsApp", "Stage Z-Tune", "Chrome", "Instagram").map { EdgeItem(it, nativeIcon(it).asImageBitmap(), null, it) }
+            selected = 2; active = true; usingShizuku = true
+        }
+        compose.setContent {
+            NeonTheme(Accent.Auto) { Wallpaper { Box(Modifier.fillMaxSize()) { dev.coollauncher.edge.NeonRail(ui, 1f) } } }
+        }
+        compose.mainClock.advanceTimeBy(800)
+        compose.onRoot().captureRoboImage("../screenshots/neon_rail.png")
+    }
     @Test fun drawerNeon() = drawer(DrawerMode.Groups, "drawer_neon", Look.Neon)
 
     @Test fun drawerGroups() = drawer(DrawerMode.Groups, "drawer_groups")
@@ -318,4 +346,38 @@ class ScreenshotTest {
 
     @Test fun neonBackHalf() = neonBack(0.55f, fromLeft = false, "neon_back_half")
     @Test fun neonBackArmed() = neonBack(1.0f, fromLeft = true, "neon_back_armed")
+
+    private fun lock(t: Float, name: String) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            NeonTheme(Accent.Auto) { Wallpaper { Box(Modifier.fillMaxSize()) {
+                dev.coollauncher.ui.neon.TargetLock(androidx.compose.ui.geometry.Rect(420f, 1500f, 600f, 1680f), t)
+            } } }
+        }
+        compose.mainClock.advanceTimeBy(100)
+        compose.onRoot().captureRoboImage("../screenshots/$name.png")
+    }
+    @Test fun neonLockSnap() = lock(0.3f, "neon_lock_snap")
+    @Test fun neonLockExpand() = lock(0.7f, "neon_lock_expand")
+
+    @Test fun neonTear() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            NeonTheme(Accent.Auto) {
+                Wallpaper {
+                    Box(Modifier.fillMaxSize().neonTear(0.7f, dev.coollauncher.ui.neon.LocalNeon.current)) {
+                        NeonHome(
+                            face = NeonClock.Hud, onFace = {}, music = MusicState.Idle, bars = AudioBars(28),
+                            musicCallbacks = MusicCallbacks({}, {}, {}, {}, {}, {}, {}),
+                            favorites = emptyList(), mono = false,
+                            onLaunch = { _, _ -> }, onRemoveFavorite = {}, onAppInfo = {}, onOpenDrawer = {},
+                            bootKey = 0, animateTelemetry = false,
+                        )
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(2000)
+        compose.onRoot().captureRoboImage("../screenshots/neon_tear.png")
+    }
 }

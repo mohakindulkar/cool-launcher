@@ -35,6 +35,7 @@ import androidx.activity.viewModels
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -89,6 +90,17 @@ import dev.coollauncher.ui.gestures.homeSwipes
 import dev.coollauncher.ui.home.HomeContent
 import dev.coollauncher.ui.home.SwipeReveal
 import dev.coollauncher.ui.neon.NeonSwipeReveal
+import dev.coollauncher.ui.neon.NeonMode
+import dev.coollauncher.ui.neon.LocalGlyphIcons
+import dev.coollauncher.ui.neon.LocalNeon
+import dev.coollauncher.ui.neon.neonTear
+import dev.coollauncher.ui.neon.TargetLock
+import dev.coollauncher.ui.neon.TARGET_LOCK_MS
+import dev.coollauncher.system.Weather
+import dev.coollauncher.system.WeatherNow
+import dev.coollauncher.system.neonModeFor
+import dev.coollauncher.system.rememberPhoneState
+import dev.coollauncher.ui.clock.rememberNow
 import dev.coollauncher.ui.music.MusicState
 import dev.coollauncher.ui.music.MusicWidget
 import dev.coollauncher.ui.settings.SettingsActions
@@ -131,8 +143,8 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun LookTheme(look: Look, palette: Palette, accent: Accent, content: @Composable () -> Unit) {
-    if (look == Look.Neon) NeonTheme(accent, content) else LauncherTheme(palette, content)
+private fun LookTheme(look: Look, palette: Palette, accent: Accent, mode: NeonMode, content: @Composable () -> Unit) {
+    if (look == Look.Neon) NeonTheme(accent, mode, content) else LauncherTheme(palette, content)
 }
 
 @Composable
@@ -193,14 +205,33 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.onResume() }
     val homeRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.onResume() }
 
+    // Neon: tapping an app plays the target lock first, then the app fades in over the frame.
+    var lockTarget by remember { mutableStateOf<Rect?>(null) }
+    val lockT = remember { Animatable(0f) }
     val launch: (AppInfo, Rect?) -> Unit = { app, bounds ->
         val (rect, opts) = launchOptions(view, bounds)
-        vm.launch(app, rect, opts)
+        if (look == Look.Neon && bounds != null && lockTarget == null) {
+            scope.launch {
+                lockTarget = bounds
+                lockT.snapTo(0f)
+                lockT.animateTo(1f, tween(TARGET_LOCK_MS, easing = LinearEasing))
+                val fade = android.app.ActivityOptions.makeCustomAnimation(context, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()
+                vm.launch(app, rect, fade)
+                delay(700)
+                lockTarget = null
+            }
+        } else {
+            vm.launch(app, rect, opts)
+        }
     }
 
+    var weatherAllowed by remember { mutableStateOf(Weather.hasPermission(context)) }
+    var weather by remember { mutableStateOf<WeatherNow?>(null) }
+    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { weatherAllowed = it }
     val permissionCallbacks = PermissionCallbacks(
         onSetDefaultHome = { homeRoleLauncher.launch(SystemActions.homeRoleIntent(context)) },
         onRequestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+        onRequestLocation = { locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
         onShizuku = {
             when (shizuku) {
                 ShizukuState.NeedsPermission -> ShizukuTasks.requestPermission()
@@ -222,8 +253,22 @@ private fun LauncherApp(vm: LauncherViewModel) {
         }
     }
 
-    LookTheme(look, palette, accent) {
-    CompositionLocalProvider(LocalLedger provides ledger) {
+    // Telemetry for the Neon HUD; with the Auto palette it also picks the colours.
+    val phone by rememberPhoneState()
+    val clockNow = rememberNow()
+    val neonMode = neonModeFor(phone, clockNow.hour)
+    val quickhacks by vm.prefs.quickhacks.collectAsStateWithLifecycle()
+    val glyphIcons by vm.prefs.glyphIcons.collectAsStateWithLifecycle()
+    LaunchedEffect(weatherAllowed, look) {
+        if (look != Look.Neon) return@LaunchedEffect
+        while (true) {
+            weather = Weather.current(context) ?: weather
+            delay(30 * 60_000L)
+        }
+    }
+
+    LookTheme(look, palette, accent, neonMode) {
+    CompositionLocalProvider(LocalLedger provides ledger, LocalGlyphIcons provides (look == Look.Neon && glyphIcons), dev.coollauncher.ui.neon.LocalNeonLook provides (look == Look.Neon)) {
         val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
@@ -343,12 +388,15 @@ private fun LauncherApp(vm: LauncherViewModel) {
             BackHandler(enabled = drawerOpen) { animateDrawer(0f) }
 
             // The navigation bar can be hidden on the home screen only; apps keep their own.
-            DisposableEffect(hideNav, drawerOpen) {
+            DisposableEffect(hideNav, drawerOpen, look) {
                 val window = (context as ComponentActivity).window
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (hideNav && !drawerOpen) controller.hide(WindowInsetsCompat.Type.navigationBars())
                 else controller.show(WindowInsetsCompat.Type.navigationBars())
+                // Neon: the HUD shows battery and time itself, so the status bar goes.
+                if (look == Look.Neon) controller.hide(WindowInsetsCompat.Type.statusBars())
+                else controller.show(WindowInsetsCompat.Type.statusBars())
                 onDispose { }
             }
 
@@ -418,6 +466,11 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         onAppInfo = vm::openAppInfo,
                         onOpenDrawer = { animateDrawer(1f) },
                         bootKey = bootKey,
+                        phone = phone,
+                        weather = weather,
+                        canAskWeather = !weatherAllowed,
+                        onAllowWeather = { locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+                        showQuickhacks = quickhacks,
                     )
                 } else {
                 HomeContent(
@@ -465,6 +518,12 @@ private fun LauncherApp(vm: LauncherViewModel) {
             }
 
             // ---- Drawer layer: rises with the finger. ----
+            // Neon: the drawer tears in and out, and glitches once more as it lands.
+            val tearBurst = remember { Animatable(0f) }
+            LaunchedEffect(drawerOpen, look) {
+                if (drawerOpen && look == Look.Neon) { tearBurst.snapTo(0.8f); tearBurst.animateTo(0f, tween(420)) }
+            }
+            val neonC = LocalNeon.current
             if (drawerVisible) {
                 AppDrawer(
                     apps = visibleApps,
@@ -491,14 +550,18 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         onPullRelease = { vy -> animateDrawer(if (vy > flick || drawer.value < 0.72f) 0f else 1f, -vy) },
                         onOpenSettings = { settingsOpen = true },
                     ),
-                    modifier = Modifier.graphicsLayer {
-                        translationY = (1f - d) * heightPx * 0.35f
-                        alpha = (d * 1.6f).coerceIn(0f, 1f)
-                    },
+                    modifier = Modifier
+                        .graphicsLayer {
+                            translationY = (1f - d) * heightPx * 0.35f
+                            alpha = (d * 1.6f).coerceIn(0f, 1f)
+                        }
+                        .then(if (look == Look.Neon) Modifier.neonTear(maxOf(4f * d * (1f - d), tearBurst.value), neonC) else Modifier),
                 )
             }
             }
         }
+
+        lockTarget?.let { TargetLock(it, lockT.value) }
 
         // ---- Sheets and dialogs ----
         if (settingsOpen) {
@@ -507,7 +570,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     clockStyle, palette, themed, hideNav, mediaAccess, mic, isDefaultHome,
                     drawerMode, hiddenApps.size, swipeLeftApp, edgeEnabled, edgeService, edgeHandle,
                     shizuku, Updater.currentVersion, update,
-                    look = look, accent = accent, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft,
+                    look = look, accent = accent, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
                     missingPermissions = remember(settingsOpen, isDefaultHome, shizuku) {
                         permissionItems(context, isDefaultHome, shizuku, permissionCallbacks).count { !it.granted && it.need != Need.Optional }
                     },
@@ -553,6 +616,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onNeonClock = vm.prefs::setNeonClock,
                     onMonoIcons = vm.prefs::setMonochromeIcons,
                     onEdgeBackLeft = vm.prefs::setEdgeBackLeft,
+                    onQuickhacks = vm.prefs::setQuickhacks,
+                    onGlyphIcons = vm.prefs::setGlyphIcons,
                     onPermissions = { settingsOpen = false; permissionsOpen = true },
                 ),
                 onDismiss = { settingsOpen = false },

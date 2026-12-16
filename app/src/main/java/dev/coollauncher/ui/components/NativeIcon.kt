@@ -12,5 +12,7 @@ private val grey = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation
 /** The app's own icon, optionally drained to greyscale (for a calmer, monochrome drawer). */
 @Composable
 fun NativeIcon(app: AppInfo, mono: Boolean, modifier: Modifier = Modifier) {
+    // Neon look: every icon becomes a single-colour glyph in a hex badge.
+    if (dev.coollauncher.ui.neon.LocalGlyphIcons.current) { dev.coollauncher.ui.neon.GlyphIcon(app, modifier); return }
     Image(app.native, contentDescription = null, colorFilter = if (mono) grey else null, modifier = modifier)
 }

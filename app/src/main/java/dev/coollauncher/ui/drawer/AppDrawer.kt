@@ -101,6 +101,7 @@ import dev.coollauncher.ui.components.NativeIcon
 import dev.coollauncher.ui.gestures.LongPressLedger
 import dev.coollauncher.ui.gestures.emptySpaceLongPress
 import dev.coollauncher.ui.neon.LocalNeon
+import dev.coollauncher.ui.neon.neonTear
 import dev.coollauncher.ui.neon.NeonType
 import dev.coollauncher.ui.neon.chamfer
 import dev.coollauncher.ui.neon.hudFrame
@@ -470,6 +471,8 @@ private fun ExpandedGroup(group: AppGroup, from: Rect?, a: ItemActions, onRename
                     scaleX = s; scaleY = s
                     alpha = (v * 2f).coerceIn(0f, 1f)
                 }
+                // Neon: the group tears open out of its card.
+                .then(if (st.neon) Modifier.neonTear((1f - p.value) * 1.4f, LocalNeon.current) else Modifier)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         ) {
             Card(st) {
@@ -485,7 +488,7 @@ private fun ExpandedGroup(group: AppGroup, from: Rect?, a: ItemActions, onRename
                         IconButton(onClick = close) { Icon(Icons.Rounded.Close, contentDescription = "Close", tint = st.dim) }
                     }
                     Text(
-                        if (st.neon) "%02d APPS · TAP NAME TO RENAME".format(group.apps.size) else "${group.apps.size} apps · tap the name to rename",
+                        if (st.neon) "%02d APPS // TAP NAME TO RENAME".format(group.apps.size) else "${group.apps.size} apps · tap the name to rename",
                         style = if (st.neon) NeonType.readout else MaterialTheme.typography.labelMedium,
                         color = st.dim,
                     )
@@ -659,7 +662,7 @@ private fun SearchBar(
             onValueChange = onQuery,
             placeholder = {
                 Text(
-                    if (st.neon) "SEARCH $count APPS_" else "Search $count apps",
+                    if (st.neon) "SCAN $count APPS_" else "Search $count apps",
                     style = if (st.neon) NeonType.readoutLarge else MaterialTheme.typography.bodyLarge,
                 )
             },
@@ -694,8 +697,8 @@ private fun SearchBar(
                     text = { Text(if (mode == DrawerMode.Groups) "Sort A to Z" else "Group by kind") },
                     onClick = { menu = false; actions.onMode(if (mode == DrawerMode.Groups) DrawerMode.AtoZ else DrawerMode.Groups) },
                 )
-                DropdownMenuItem(text = { Text("Hidden apps") }, onClick = { menu = false; actions.onShowHidden() })
-                DropdownMenuItem(text = { Text("Launcher settings") }, onClick = { menu = false; actions.onOpenSettings() })
+                DropdownMenuItem(text = { Text(if (st.neon) "Vault (hidden apps)" else "Hidden apps") }, onClick = { menu = false; actions.onShowHidden() })
+                DropdownMenuItem(text = { Text(if (st.neon) "Ripperdoc (settings)" else "Launcher settings") }, onClick = { menu = false; actions.onOpenSettings() })
             }
         }
     }
