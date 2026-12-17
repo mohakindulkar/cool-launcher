@@ -60,10 +60,10 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
         Need.Required, isDefaultHome, cb.onSetDefaultHome,
     ),
     PermissionItem(
-        "Accessibility: edge bar",
-        "Draws the right-edge switcher over other apps and performs back, home and recents.",
-        Need.Required, Permissions.edgeServiceOn(context),
-    ) { Permissions.openAccessibility(context) },
+        "Edge bar overlay",
+        "Lets the edge bar draw its strip over other apps (\"display over other apps\"). Back, home and recents are done through Shizuku — no accessibility service, so payment apps don't block you.",
+        Need.Required, Permissions.edgeOverlayGranted(context),
+    ) { Permissions.startEdgeBar(context) },
     PermissionItem(
         "Notification access",
         "Lets the music panel show and control what's playing. Notifications aren't read.",
@@ -71,14 +71,9 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
     ) { SystemActions.openMediaAccessSettings(context) },
     PermissionItem(
         "Usage access",
-        "Special app access. Lets the edge bar list your recent apps without Shizuku.",
+        "Special app access. Lets the edge bar list your recent apps when Shizuku is off.",
         Need.Recommended, Permissions.hasUsageAccess(context),
     ) { Permissions.openUsageAccess(context) },
-    PermissionItem(
-        "Display over other apps",
-        "Special app access for the switcher overlay. On some vivo builds this keeps the overlay from being blocked.",
-        Need.Optional, Permissions.canDrawOverlays(context),
-    ) { Permissions.openOverlay(context) },
     PermissionItem(
         "Modify system settings",
         "Special app access. Reserved for system tweaks from the switcher; nothing uses it yet.",
@@ -88,8 +83,9 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
         "Shizuku",
         (context.getSharedPreferences("launcher", 0).getString("shizuku_error", null)
             ?.let { "Connected, but listing recent apps failed: $it" }
-            ?: "Gives the switcher the system's exact Recents list, and lets back work along the whole edge strip instead of only its middle."),
-        Need.Optional, shizuku == ShizukuState.Ready, cb.onShizuku,
+            ?: "Needed for the edge bar to act: back, home, recents and app switch are sent through Shizuku. It also gives the switcher the system's exact Recents list."),
+        
+        Need.Recommended, shizuku == ShizukuState.Ready, cb.onShizuku,
     ),
     PermissionItem(
         "Microphone",

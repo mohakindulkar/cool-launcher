@@ -1,10 +1,8 @@
 package dev.coollauncher
 
 import android.app.Application
-import android.content.ComponentName
 import android.graphics.Rect
 import android.os.Bundle
-import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.coollauncher.data.AppGroups
@@ -87,7 +85,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val _shizuku = MutableStateFlow(ShizukuTasks.state(app))
     val shizuku: StateFlow<ShizukuState> = _shizuku.asStateFlow()
 
-    private val _edgeService = MutableStateFlow(isEdgeServiceOn())
+    private val _edgeService = MutableStateFlow(dev.coollauncher.system.Permissions.edgeOverlayGranted(app))
+    /** True once the overlay permission is granted (the edge bar can run). */
     val edgeService: StateFlow<Boolean> = _edgeService.asStateFlow()
 
     val update = Updater.state
@@ -114,37 +113,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun refreshShizuku() { _shizuku.value = ShizukuTasks.state(getApplication()) }
 
-    private var lastRevive = 0L
-
-    /**
-     * The edge bar is an accessibility service. If its process was killed (an update, vivo's
-     * background cleaner), Android leaves it switched on in Settings but not running. With
-     * Shizuku we switch it off and on, which brings it back; without, Settings shows it as off
-     * so the permissions list asks for it.
-     */
-    private fun reviveEdgeBar() {
-        viewModelScope.launch {
-            delay(2500) // give Android a moment to bind it after the launcher starts
-            if (EdgeBarService.connected || !prefs.edgeBarEnabled.value) return@launch
-            val now = System.currentTimeMillis()
-            if (now - lastRevive < 15_000) return@launch
-            if (ShizukuTasks.state(getApplication()) != ShizukuState.Ready) {
-                _edgeService.value = false // on in Settings but not running: show it as off
-                return@launch
-            }
-            lastRevive = now
-            val me = ComponentName(getApplication<Application>(), EdgeBarService::class.java).flattenToString()
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ShizukuTasks.restartAccessibilityService(me) }
-            delay(1500)
-            _edgeService.value = isEdgeServiceOn() && EdgeBarService.connected
-        }
-    }
-
-    private fun isEdgeServiceOn(): Boolean {
+    /** Starts the edge bar overlay service when it's enabled and allowed but not running. */
+    private fun ensureEdgeBar() {
         val app = getApplication<Application>()
-        val enabled = Settings.Secure.getString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-        val me = ComponentName(app, EdgeBarService::class.java)
-        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+        val granted = dev.coollauncher.system.Permissions.edgeOverlayGranted(app)
+        _edgeService.value = granted
+        if (granted && prefs.edgeBarEnabled.value && !EdgeBarService.connected) EdgeBarService.start(app)
     }
 
     private fun scheduleReload(immediate: Boolean = false) {
@@ -163,9 +137,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         _mediaAccess.value = SystemActions.hasMediaAccess(app)
         _mic.value = SystemActions.hasMic(app)
         _isDefaultHome.value = SystemActions.isDefaultHome(app)
-        _edgeService.value = isEdgeServiceOn()
         refreshShizuku()
-        reviveEdgeBar()
+        ensureEdgeBar()
         media.start()
         // Quiet update check (at most every few hours); a toast says when one is ready.
         viewModelScope.launch {

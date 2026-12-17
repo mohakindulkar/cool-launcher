@@ -131,7 +131,14 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         HighRefresh.apply(this)
+        dev.coollauncher.edge.EdgeBarService.homeInFront = true
         vm.onResume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Lets the edge bar tell "I'm on the home screen" from "I'm in an app".
+        dev.coollauncher.edge.EdgeBarService.homeInFront = false
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -622,9 +629,13 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onDrawerMode = vm.prefs::setDrawerMode,
                     onShowHidden = { hiddenOpen = true },
                     onPickSwipeLeft = { pickingSwipeLeft = true },
-                    onEdgeEnabled = vm.prefs::setEdgeBarEnabled,
+                    onEdgeEnabled = { on ->
+                        vm.prefs.setEdgeBarEnabled(on)
+                        if (on) dev.coollauncher.system.Permissions.startEdgeBar(context)
+                        else dev.coollauncher.edge.EdgeBarService.stop(context)
+                    },
                     onEdgeHandle = vm.prefs::setEdgeHandle,
-                    onOpenAccessibility = { SystemActions.start(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                    onEnableEdge = { dev.coollauncher.system.Permissions.startEdgeBar(context) },
                     onShizuku = {
                         when (shizuku) {
                             ShizukuState.NeedsPermission -> ShizukuTasks.requestPermission()

@@ -1,18 +1,23 @@
 package dev.coollauncher.edge
 
-import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -21,7 +26,6 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,12 +34,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.coollauncher.data.EdgeHandle
-import dev.coollauncher.data.Prefs
 import dev.coollauncher.system.HighRefresh
+import dev.coollauncher.system.Permissions
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -57,7 +62,7 @@ class EdgeUiState {
     var usingShizuku by mutableStateOf(false)
     /** On the home screen there's no current app, so slot 0 is the most recent app and opens it. */
     var zeroLaunches by mutableStateOf(false)
-    /** A short note above the rail, e.g. when the list hasn't been synced with Recents yet. */
+    /** A short note above the rail, e.g. when Shizuku isn't connected. */
     var hint by mutableStateOf<String?>(null)
 }
 
@@ -70,10 +75,36 @@ private const val BACK_ARM_DP = 44f
  */
 private const val EDGE_STRIP_FRACTION = 0.86f
 
-class EdgeBarService : AccessibilityService() {
+/**
+ * The edge gesture bar, as a plain foreground overlay service.
+ *
+ * It used to be an accessibility service, but payment apps (GPay and other UPI apps) block
+ * payments whenever any sideloaded accessibility service is enabled — whatever it actually does.
+ * So the bar now draws itself as a normal "display over other apps" overlay and performs back,
+ * home and recents through Shizuku (`input keyevent`) instead of accessibility global actions.
+ * Nothing here reads the screen, and there is no accessibility service for GPay to flag.
+ *
+ * Because back/home/recents are injected key events, the bar needs Shizuku to act. Without it the
+ * strip still appears but the gestures do nothing, and a hint says so.
+ */
+class EdgeBarService : Service() {
     companion object {
-        /** True while Android has the service bound and running (same process as the launcher). */
+        /** True while the overlay service is running. */
         @Volatile var connected = false
+        /** The launcher sets this from its own onResume/onPause, so the bar knows when you're home. */
+        @Volatile var homeInFront = false
+
+        private const val CHANNEL = "edge_bar"
+        private const val NOTE_ID = 42
+
+        fun start(context: Context) {
+            val i = Intent(context, EdgeBarService::class.java)
+            runCatching { ContextCompat.startForegroundService(context, i) }
+        }
+
+        fun stop(context: Context) {
+            runCatching { context.stopService(Intent(context, EdgeBarService::class.java)) }
+        }
     }
 
     private lateinit var wm: WindowManager
@@ -86,15 +117,10 @@ class EdgeBarService : AccessibilityService() {
     private var handleParams: WindowManager.LayoutParams? = null
     private var leftView: HandleView? = null
     private var leftParams: WindowManager.LayoutParams? = null
-    /** The app in front right now, including this launcher. */
-    private var foreground: String? = null
     private var panelView: ComposeView? = null
     private var screenLocked = false
+    private var started = false
 
-    /** Foreground apps in the order you used them, from window changes. Used when Shizuku is off. */
-    private val mru = ArrayDeque<String>()
-    /** When each app last came to the front, in elapsedRealtime. */
-    private val openedAt = HashMap<String, Long>()
     private val iconCache = HashMap<String, ImageBitmap?>()
     private val labelCache = HashMap<String, String>()
     private val launchable = HashMap<String, Boolean>()
@@ -115,37 +141,60 @@ class EdgeBarService : AccessibilityService() {
         }
     }
 
-    private fun saveMru() {
-        prefs.edit().putString("edge_mru", mru.joinToString(",") { "$it:${openedAt[it] ?: 0L}" }).apply()
-    }
+    override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun loadMru() {
-        prefs.getString("edge_mru", null)?.split(',')?.forEach { entry ->
-            val pkg = entry.substringBefore(':')
-            if (pkg.isBlank() || pkg in mru) return@forEach
-            mru.addLast(pkg)
-            openedAt[pkg] = entry.substringAfter(':', "0").toLongOrNull() ?: 0L
-        }
-    }
-
-    override fun onServiceConnected() {
+    override fun onCreate() {
+        super.onCreate()
+        startInForeground()
         connected = true
-        loadMru()
-        main.postDelayed(refreshTasks, 1500)
         wm = getSystemService(WindowManager::class.java)
         owner.start()
+        main.postDelayed(refreshTasks, 1200)
         addPanel()
         addHandle()
         addLeftHandle()
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
-        registerReceiver(screenReceiver, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_USER_PRESENT)
-        })
+        ContextCompat.registerReceiver(
+            this, screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        started = true
     }
 
-    /** The real Recents list from Shizuku, refreshed in the background whenever the screen changes. */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startInForeground() // safe to call again; satisfies the 5s foreground deadline
+        return START_STICKY
+    }
+
+    private fun startInForeground() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Edge gesture bar", NotificationManager.IMPORTANCE_MIN).apply {
+                    description = "Keeps the edge gesture bar running."
+                    setShowBadge(false)
+                },
+            )
+        }
+        val note: Notification = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_menu_more)
+            .setContentTitle("Edge bar active")
+            .setContentText("Swipe the screen edge for back, recents and app switch.")
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTE_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTE_ID, note)
+        }
+    }
+
+    /** The real Recents list from Shizuku, refreshed in the background. */
     @Volatile private var shizukuTasks: List<RecentTask>? = null
     @Volatile private var gestureLimitRaised = false
     private val refreshTasks = Runnable {
@@ -167,31 +216,6 @@ class EdgeBarService : AccessibilityService() {
         }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        if (screenLocked && getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != true) {
-            screenLocked = false
-            refreshHandle()
-        }
-        main.removeCallbacks(refreshTasks)
-        main.postDelayed(refreshTasks, 400)
-        val pkg = event.packageName?.toString() ?: return
-        if (pkg != "com.android.systemui") foreground = pkg
-        if (pkg == "com.android.systemui" || pkg == packageName) {
-            if (pkg == packageName) { mru.remove(pkg) }
-            return
-        }
-        val canLaunch = launchable.getOrPut(pkg) { packageManager.getLaunchIntentForPackage(pkg) != null }
-        if (!canLaunch) return
-        mru.remove(pkg)
-        mru.addFirst(pkg)
-        openedAt[pkg] = System.currentTimeMillis()
-        while (mru.size > 16) mru.removeLast()
-        saveMru()
-    }
-
-    override fun onInterrupt() = Unit
-
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         refreshHandle()
@@ -199,24 +223,28 @@ class EdgeBarService : AccessibilityService() {
 
     override fun onDestroy() {
         connected = false
-        runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
-        runCatching { unregisterReceiver(screenReceiver) }
-        handleView?.let { runCatching { wm.removeView(it) } }
-        leftView?.let { runCatching { wm.removeView(it) } }
-        panelView?.let { runCatching { wm.removeView(it) } }
-        owner.stop()
+        if (started) {
+            runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
+            runCatching { unregisterReceiver(screenReceiver) }
+            handleView?.let { runCatching { wm.removeView(it) } }
+            leftView?.let { runCatching { wm.removeView(it) } }
+            panelView?.let { runCatching { wm.removeView(it) } }
+            owner.stop()
+        }
         io.shutdown()
         super.onDestroy()
     }
 
     private fun dp(v: Float) = v * resources.displayMetrics.density
 
+    private val overlayType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+
     private fun addHandle() {
         val screenH = resources.displayMetrics.heightPixels
         val params = WindowManager.LayoutParams(
             dp(20f).toInt(),
             (screenH * EDGE_STRIP_FRACTION).toInt(),
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -239,7 +267,7 @@ class EdgeBarService : AccessibilityService() {
         val params = WindowManager.LayoutParams(
             dp(18f).toInt(),
             (screenH * EDGE_STRIP_FRACTION).toInt(),
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -259,7 +287,7 @@ class EdgeBarService : AccessibilityService() {
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -299,17 +327,25 @@ class EdgeBarService : AccessibilityService() {
         apply(leftView, leftParams, on && prefs.getBoolean("edge_back_left", true))
     }
 
+    // ---- System actions through Shizuku ----
+
+    private fun key(code: Int) = io.execute { ShizukuTasks.shell("input keyevent $code") }
+
+    private fun goHome() {
+        if (ShizukuTasks.state(this) == ShizukuState.Ready) key(3) // KEYCODE_HOME
+        else packageManager.getLaunchIntentForPackage(packageName)
+            ?.let { runCatching { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    }
+
     // ---- Gesture outcomes, called by HandleView ----
 
     fun beginSwitch(anchorY: Float, fromLeft: Boolean = false) {
         ui.railFromLeft = fromLeft
         ui.anchorY = anchorY
         ui.selected = 0
-        // Ask the system which window is in front; the last window event can be stale
-        // (a toast, the keyboard, the Recents screen).
-        val front = foreground
-        val onHome = front == packageName
+        val onHome = homeInFront
         ui.zeroLaunches = onHome
+        val shizukuReady = ShizukuTasks.state(this) == ShizukuState.Ready
         val cached = shizukuTasks
         if (cached != null && cached.isNotEmpty()) {
             // Shizuku: the system's own Recents list, already fetched.
@@ -317,13 +353,16 @@ class EdgeBarService : AccessibilityService() {
             ui.usingShizuku = true
             ui.hint = null
         } else {
-            ui.items = buildFallbackItems(if (onHome) null else front)
+            ui.items = buildFallbackItems(onHome)
             ui.usingShizuku = false
-            ui.hint = if (ShizukuTasks.state(this) == ShizukuState.Ready) "SHIZUKU: NO ANSWER" else "NO SHIZUKU: MAY SHOW CLOSED APPS"
+            ui.hint = when {
+                !shizukuReady -> "NO SHIZUKU: GESTURES NEED IT"
+                else -> "SHIZUKU: NO ANSWER"
+            }
         }
         ui.active = true
         // Refresh in the background; swap in only if the finger hasn't picked anything yet.
-        if (ShizukuTasks.state(this) == ShizukuState.Ready) {
+        if (shizukuReady) {
             io.execute {
                 val tasks = runCatching { ShizukuTasks.recentTasks(this) }
                     .onFailure { e -> prefs.edit().putString("shizuku_error", "${generateSequence(e) { it.cause }.last().javaClass.simpleName}: ${generateSequence(e) { it.cause }.last().message}".take(200)).apply() }
@@ -360,7 +399,7 @@ class EdgeBarService : AccessibilityService() {
         val item = ui.items.getOrNull(sel + 1)
         ui.active = false
         when {
-            sel == -1 -> performGlobalAction(GLOBAL_ACTION_HOME)
+            sel == -1 -> goHome()
             item == null || (sel == 0 && !ui.zeroLaunches) -> Unit
             item.task != null -> io.execute {
                 if (!ShizukuTasks.switchTo(this, item.task)) main.post { launchPackage(item.task.packageName) }
@@ -371,10 +410,7 @@ class EdgeBarService : AccessibilityService() {
 
     fun cancelSwitch() { ui.active = false }
 
-    /**
-     * Brings the app's task to the front by starting its launcher activity. An enabled
-     * accessibility service may start activities from the background, so this is reliable.
-     */
+    /** Brings an app's task to the front by starting its launcher activity. */
     private fun launchPackage(pkg: String) {
         val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
@@ -388,28 +424,23 @@ class EdgeBarService : AccessibilityService() {
     }
 
     fun endBack(commit: Boolean) {
-        if (commit) performGlobalAction(GLOBAL_ACTION_BACK)
+        if (commit) key(4) // KEYCODE_BACK
         ui.backProgress = 0f
     }
 
-    fun recents() { performGlobalAction(GLOBAL_ACTION_RECENTS) }
+    fun recents() { key(187) } // KEYCODE_APP_SWITCH
 
     private fun homeItem() = EdgeItem("Home", null, null, null)
 
     /**
-     * The switcher list without Shizuku: apps this service saw come to the front, newest
-     * first. It can't tell which of them you've since closed; Shizuku can.
-     * [current] is the app in front, which goes first so slot 0 means "stay here".
+     * The switcher list without Shizuku: recent apps from usage access (needs that permission),
+     * newest first. [onHome] drops the current-app "stay here" slot, since there's no app in front.
      */
-    private fun buildFallbackItems(current: String?): List<EdgeItem> {
-        // Apps you haven't opened for a while have most likely been closed; leave them out.
-        val since = System.currentTimeMillis() - 2 * 3600_000L
-        val recent = mru.filter { (openedAt[it] ?: 0L) >= since }
-        val pkgs = (listOfNotNull(current?.takeIf { it != "com.android.systemui" }) + recent)
-            .distinct()
+    @Suppress("UNUSED_PARAMETER")
+    private fun buildFallbackItems(onHome: Boolean): List<EdgeItem> {
+        val recent = Permissions.recentPackages(this, limit = 8)
             .filter { it != packageName && launchable.getOrPut(it) { packageManager.getLaunchIntentForPackage(it) != null } }
-            .take(8)
-        return listOf(homeItem()) + pkgs.map { EdgeItem(label(it), icon(it), null, it) }
+        return listOf(homeItem()) + recent.take(8).map { EdgeItem(label(it), icon(it), null, it) }
     }
 
     private fun label(pkg: String) = labelCache.getOrPut(pkg) {

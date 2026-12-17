@@ -1,10 +1,12 @@
 {
-  "versionCode": 21,
-  "versionName": "0.4.7",
-  "sizeBytes": 3514133,
-  "notes": "Edge bar comes back by itself",
+  "versionCode": 22,
+  "versionName": "0.5.0",
+  "sizeBytes": 3513501,
+  "notes": "Edge bar no longer uses an accessibility service, so GPay and UPI apps stop blocking payments",
   "changes": [
-    "If Android or vivo stops the edge bar's service, the launcher switches it off and on again through Shizuku the next time you go home",
-    "RAM purge never stops apps with an accessibility service, so it can't knock out the edge bar or other helpers"
+    "Edge bar is now a display-over-other-apps overlay driven by Shizuku; back, home, recents and app switch go through Shizuku",
+    "No accessibility service at all, so payment apps won't flag Cool Launcher",
+    "Edge bar runs as a foreground service and restarts after a reboot, so it stops vanishing",
+    "Turn it on with Display over other apps + Shizuku (Settings shows how)"
   ]
 }

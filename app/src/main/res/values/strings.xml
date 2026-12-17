@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">Cool Launcher</string>
     <string name="edge_bar_name">Cool Launcher edge bar</string>
-    <string name="edge_bar_description">Adds thin strips on the screen edges. Slide along one to switch between your recent apps, swipe inward for back and hold for Recents. It can\'t read anything on your screen; it only learns which app is in front.</string>
+    <string name="edge_bar_description">Adds thin strips on the screen edges. Slide along one to switch between your recent apps, swipe inward for back and hold for Recents. It can’t read anything on your screen and isn’t an accessibility service.</string>
 </resources>

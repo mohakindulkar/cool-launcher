@@ -10,6 +10,13 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
   <img src="screenshots/drawer_neon.png" width="180" alt="Neon drawer">
 </p>
 
+## What's new in 0.5
+
+- **Edge bar no longer uses an accessibility service.** It's now a "display over other apps"
+  overlay driven by Shizuku, so Google Pay and other UPI apps stop blocking payments. Back,
+  home, recents and app switch are sent through Shizuku. It also runs as a foreground service,
+  so it survives aggressive background killing and comes back after a reboot.
+
 ## What's new in 0.4 (Night City look)
 
 - **Health and RAM bars.** Battery is a health bar, with battery temperature cells under it and
@@ -44,7 +51,7 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
   apps sit in a card at the top. The ⋮ menu switches to A to Z, opens hidden apps, or opens
   settings. Hiding an app now tears it into slices that scatter.
 - **Permissions checklist** (shown once on first run, and in Settings). It covers the
-  accessibility service, notification access, usage access, display over other apps, modify
+  edge bar overlay (display over other apps), notification access, usage access, modify
   system settings, Shizuku, the microphone and installing updates.
 - **Edge bar without Shizuku** now lists your recent apps from usage access.
 
@@ -55,9 +62,11 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
   - Swipe inward to go back.
   - Hold to open Recents.
 
-  It runs as an accessibility service. With [Shizuku](https://shizuku.rikka.app/) it reads
-  the real recent tasks and resumes them where you left off. Without Shizuku it falls back
-  to the apps you've opened since the service started.
+  It runs as a "display over other apps" overlay service (not an accessibility service, so
+  payment apps such as GPay don't block you), and performs back, home and recents through
+  [Shizuku](https://shizuku.rikka.app/). With Shizuku it also reads the real recent tasks and
+  resumes them where you left off; without it, it lists recents from usage access and can still
+  switch apps and go home, but back and recents need Shizuku.
 - **Swipes on the home screen** now follow your finger:
   - Swipe up to open the drawer.
   - Swipe down for notifications.
@@ -93,9 +102,9 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
    *App info → ⋮ → Allow restricted settings*, then try again.
 4. Optional: allow the **microphone** in settings so the bars react to sound. Nothing is recorded.
 5. Optional, for the edge bar:
-   - Turn on *Settings → Accessibility → Cool Launcher edge bar*. As with notification
-     access, you may need *Allow restricted settings* first.
-   - For real recent apps, start Shizuku and grant access from the launcher's settings.
+   - Allow **display over other apps** for Cool Launcher, then turn the edge bar on in settings.
+   - Start **Shizuku** and grant access from the launcher's settings: back, home, recents and
+     app switch are sent through it, and it supplies the real Recents list.
 
 ## Build
 

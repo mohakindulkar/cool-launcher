@@ -2,7 +2,6 @@ package dev.coollauncher.system
 
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -28,10 +27,15 @@ object Permissions {
 
     fun canInstallUpdates(context: Context) = context.packageManager.canRequestPackageInstalls()
 
-    fun edgeServiceOn(context: Context): Boolean {
-        val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val me = ComponentName(context, EdgeBarService::class.java)
-        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
+    /** The edge bar is a "display over other apps" overlay now, not an accessibility service. */
+    fun edgeOverlayGranted(context: Context) = Settings.canDrawOverlays(context)
+
+    /** True while the edge bar's foreground overlay service is actually running. */
+    fun edgeServiceRunning() = EdgeBarService.connected
+
+    /** Turns the edge bar on: needs the overlay permission, then starts the service. */
+    fun startEdgeBar(context: Context) {
+        if (Settings.canDrawOverlays(context)) EdgeBarService.start(context) else openOverlay(context)
     }
 
     private fun pkgUri(context: Context) = Uri.parse("package:${context.packageName}")
@@ -47,8 +51,6 @@ object Permissions {
 
     fun openInstallSources(context: Context) = open(context,
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkgUri(context)), Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
-
-    fun openAccessibility(context: Context) = open(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
 
     /** The "Special app access" page, where vivo groups most of these. */
     fun openSpecialAccess(context: Context) = open(context,

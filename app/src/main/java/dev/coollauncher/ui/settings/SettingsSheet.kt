@@ -89,7 +89,7 @@ class SettingsActions(
     val onPickSwipeLeft: () -> Unit,
     val onEdgeEnabled: (Boolean) -> Unit,
     val onEdgeHandle: (EdgeHandle) -> Unit,
-    val onOpenAccessibility: () -> Unit,
+    val onEnableEdge: () -> Unit,
     val onShizuku: () -> Unit,
     val onCheckUpdates: () -> Unit,
     val onInstallUpdate: () -> Unit,
@@ -214,8 +214,9 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
             )
             Item(
                 "Accessibility service",
-                if (state.edgeService) "On" else "Needed to draw the strip over other apps. If it's greyed out, allow restricted settings in App info first.",
-            ) { if (!state.edgeService) FilledTonalButton(onClick = actions.onOpenAccessibility) { Text("Turn on") } }
+                if (state.edgeService) "On. Draws over other apps and uses Shizuku for back, home and recents — no accessibility service, so payment apps won't block you."
+                else "Allow \"display over other apps\" so the strip can show. Back, home and recents then need Shizuku.",
+            ) { if (!state.edgeService) FilledTonalButton(onClick = actions.onEnableEdge) { Text("Turn on") } }
             Item(
                 "Shizuku",
                 when (state.shizuku) {

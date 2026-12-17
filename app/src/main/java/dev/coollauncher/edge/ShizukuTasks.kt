@@ -127,22 +127,6 @@ object ShizukuTasks {
 
     private const val GESTURE_LIMIT_DP = 1200
 
-    /**
-     * Switches an accessibility service off and on again. After its process dies (an app update,
-     * a background cleaner, a crash), Android marks the service "not working" and won't start it
-     * again by itself; re-enabling it is the only way back, and the shell may do that.
-     */
-    fun restartAccessibilityService(component: String): Boolean {
-        val key = "enabled_accessibility_services"
-        val current = shell("settings get secure $key")?.takeIf { it != "null" }.orEmpty()
-        val others = current.split(':').filter { it.isNotBlank() && !it.equals(component, ignoreCase = true) }
-        val off = if (others.isEmpty()) "settings delete secure $key" else "settings put secure $key '${others.joinToString(":")}'"
-        shell(off) ?: return false
-        Thread.sleep(400)
-        shell("settings put secure $key '${(others + component).joinToString(":")}'") ?: return false
-        shell("settings put secure accessibility_enabled 1")
-        return true
-    }
 
     private fun homePackages(context: Context): Set<String> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
