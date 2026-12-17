@@ -118,11 +118,19 @@ object ShizukuTasks {
      * strips fell through to Funtouch's gesture. The limit is a system setting that the shell
      * may change, so with Shizuku we raise it to cover the whole strip.
      */
-    fun raiseGestureExclusionLimit(): Boolean {
+    /**
+     * Tries to lift the ~200dp cap on how much of each edge an app may keep from the system
+     * back gesture, so the whole strip can own back. Returns the limit the system reports AFTER
+     * we try (so the caller can tell whether the OEM honoured it): the raised value on success,
+     * the unchanged value if the OEM reverts it, or -1 if the shell call failed.
+     */
+    fun raiseGestureExclusionLimit(): Int {
         val key = "window_manager system_gesture_exclusion_limit_dp"
-        if ((shell("device_config get $key")?.toIntOrNull() ?: 0) >= GESTURE_LIMIT_DP) return true
-        shell("device_config put $key $GESTURE_LIMIT_DP") ?: return false
-        return (shell("device_config get $key")?.toIntOrNull() ?: 0) >= GESTURE_LIMIT_DP
+        val before = shell("device_config get $key") ?: return -1 // shell/Shizuku not usable
+        if ((before.toIntOrNull() ?: 0) < GESTURE_LIMIT_DP) {
+            shell("device_config put $key $GESTURE_LIMIT_DP")
+        }
+        return shell("device_config get $key")?.toIntOrNull() ?: (before.toIntOrNull() ?: 0)
     }
 
     private const val GESTURE_LIMIT_DP = 1200

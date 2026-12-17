@@ -81,9 +81,17 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
     ) { Permissions.openWriteSettings(context) },
     PermissionItem(
         "Shizuku",
-        (context.getSharedPreferences("launcher", 0).getString("shizuku_error", null)
-            ?.let { "Connected, but listing recent apps failed: $it" }
-            ?: "Needed for the edge bar to act: back, home, recents and app switch are sent through Shizuku. It also gives the switcher the system's exact Recents list."),
+        (context.getSharedPreferences("launcher", 0).let { sp ->
+            sp.getString("shizuku_error", null)?.let { "Connected, but listing recent apps failed: $it" }
+                ?: buildString {
+                    append("Needed for the edge bar to act: back, home, recents and app switch are sent through Shizuku. It also gives the switcher the system's exact Recents list.")
+                    val lim = sp.getInt("gesture_limit_value", 0)
+                    if (lim > 0) append(
+                        if (lim >= 1000) "\n\nEdge back zone: full strip (${'$'}lim dp) — your phone accepted it."
+                        else "\n\nEdge back zone: only ${'$'}lim dp. Your phone (Funtouch) reverts the full-edge setting, so our back wins only in a band in the middle; the system's own edge-back covers the rest."
+                    )
+                }
+        }),
         
         Need.Recommended, shizuku == ShizukuState.Ready, cb.onShizuku,
     ),

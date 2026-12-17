@@ -1,12 +1,11 @@
 {
-  "versionCode": 22,
-  "versionName": "0.5.0",
+  "versionCode": 23,
+  "versionName": "0.5.1",
   "sizeBytes": 3513501,
-  "notes": "Edge bar no longer uses an accessibility service, so GPay and UPI apps stop blocking payments",
+  "notes": "Tell whether your phone allows full-edge back, and keep trying to claim it",
   "changes": [
-    "Edge bar is now a display-over-other-apps overlay driven by Shizuku; back, home, recents and app switch go through Shizuku",
-    "No accessibility service at all, so payment apps won't flag Cool Launcher",
-    "Edge bar runs as a foreground service and restarts after a reboot, so it stops vanishing",
-    "Turn it on with Display over other apps + Shizuku (Settings shows how)"
+    "Edge strip now spans almost the whole edge (94%)",
+    "Permissions screen now shows the edge-back zone your phone actually allows, so we can see if Funtouch is reverting it",
+    "Retries claiming the full edge each time you use the bar"
   ]
 }

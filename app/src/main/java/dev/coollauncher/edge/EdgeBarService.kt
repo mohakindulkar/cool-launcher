@@ -73,7 +73,7 @@ private const val BACK_ARM_DP = 44f
  * How much of the screen's height each edge strip covers, centred. Back works anywhere on it;
  * outside it, Funtouch's own back gesture takes over.
  */
-private const val EDGE_STRIP_FRACTION = 0.86f
+private const val EDGE_STRIP_FRACTION = 0.94f
 
 /**
  * The edge gesture bar, as a plain foreground overlay service.
@@ -197,15 +197,28 @@ class EdgeBarService : Service() {
     /** The real Recents list from Shizuku, refreshed in the background. */
     @Volatile private var shizukuTasks: List<RecentTask>? = null
     @Volatile private var gestureLimitRaised = false
-    private val refreshTasks = Runnable {
-        if (ShizukuTasks.state(this) != ShizukuState.Ready) { shizukuTasks = null; return@Runnable }
+
+    /**
+     * Asks Shizuku to lift the edge back-gesture cap so the full strip owns back, and records
+     * what the system reports back (some OEMs, e.g. vivo Funtouch, revert it). Cheap to retry.
+     */
+    private fun ensureGestureLimit() {
+        if (gestureLimitRaised || ShizukuTasks.state(this) != ShizukuState.Ready) return
         io.execute {
-            if (!gestureLimitRaised && ShizukuTasks.raiseGestureExclusionLimit()) {
+            val limit = ShizukuTasks.raiseGestureExclusionLimit()
+            if (limit < 0) return@execute // shell not usable yet; try again next time
+            prefs.edit().putInt("gesture_limit_value", limit).apply()
+            if (limit >= 1000) {
                 gestureLimitRaised = true
-                prefs.edit().putBoolean("gesture_limit_raised", true).apply()
-                // Re-send the strips' claims now that the system accepts the whole strip.
                 main.post { handleView?.requestLayout(); leftView?.requestLayout() }
             }
+        }
+    }
+
+    private val refreshTasks = Runnable {
+        if (ShizukuTasks.state(this) != ShizukuState.Ready) { shizukuTasks = null; return@Runnable }
+        ensureGestureLimit()
+        io.execute {
             runCatching { ShizukuTasks.recentTasks(this) }
                 .onSuccess { shizukuTasks = it; prefs.edit().remove("shizuku_error").apply() }
                 .onFailure { e ->
@@ -345,6 +358,7 @@ class EdgeBarService : Service() {
         ui.selected = 0
         val onHome = homeInFront
         ui.zeroLaunches = onHome
+        ensureGestureLimit() // keep trying to own the whole edge
         val shizukuReady = ShizukuTasks.state(this) == ShizukuState.Ready
         val cached = shizukuTasks
         if (cached != null && cached.isNotEmpty()) {
