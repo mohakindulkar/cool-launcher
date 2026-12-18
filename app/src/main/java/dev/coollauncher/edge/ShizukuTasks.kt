@@ -40,6 +40,18 @@ object ShizukuTasks {
 
     @Volatile private var taskManager: Any? = null
 
+    /** Drops the cached system-service handles, so the next call reconnects through Shizuku. */
+    private fun forget() { taskManager = null; inputManager = null }
+
+    init {
+        // If Shizuku restarts (or vivo drops its connection), the old handles are dead; without
+        // this the switcher and Back failed until the launcher was killed.
+        runCatching {
+            Shizuku.addBinderReceivedListener { forget() }
+            Shizuku.addBinderDeadListener { forget() }
+        }
+    }
+
     private fun taskManager(): Any {
         taskManager?.let { return it }
         HiddenApiBypass.addHiddenApiExemptions("")
@@ -51,7 +63,10 @@ object ShizukuTasks {
     }
 
     /** Most recent first. The first entry is usually the app on screen right now. */
-    fun recentTasks(context: Context, max: Int = 16): List<RecentTask> {
+    fun recentTasks(context: Context, max: Int = 16): List<RecentTask> =
+        try { loadRecentTasks(context, max) } catch (e: Throwable) { forget(); throw e }
+
+    private fun loadRecentTasks(context: Context, max: Int): List<RecentTask> {
         val tm = taskManager()
         val userId = Process.myUid() / 100_000
         // Some OEM builds change this method's parameters, so find it by name and shape:
@@ -92,7 +107,7 @@ object ShizukuTasks {
         val m = tm.javaClass.getMethod("startActivityFromRecents", Int::class.java, Bundle::class.java)
         val result = m.invoke(tm, task.taskId, null) as? Int ?: 0
         result >= 0
-    }.getOrDefault(false)
+    }.getOrElse { forget(); false }
 
     /** Removes a task from Recents (the same as swiping its card away). */
     fun removeTask(taskId: Int): Boolean = runCatching {
@@ -100,17 +115,71 @@ object ShizukuTasks {
         tm.javaClass.getMethod("removeTask", Int::class.java).invoke(tm, taskId) as? Boolean ?: false
     }.getOrDefault(false)
 
+    private val shellPool = java.util.concurrent.Executors.newCachedThreadPool()
+
     /**
-     * Runs a shell command with Shizuku's rights. Returns its output, or null if it failed.
+     * Runs a shell command with Shizuku's rights. Returns its output, or null if it failed or
+     * took longer than [timeoutMs] (a hung command used to block the edge bar's whole queue).
      * (Shizuku keeps newProcess private in this version, hence the reflection.)
      */
-    fun shell(vararg cmd: String): String? = runCatching {
-        val m = Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
-        m.isAccessible = true
-        val p = m.invoke(null, arrayOf("sh", "-c", cmd.joinToString(" ")), null, null) as java.lang.Process
-        val out = p.inputStream.bufferedReader().use { it.readText() }
-        if (p.waitFor() == 0) out.trim() else null
-    }.getOrNull()
+    fun shell(vararg cmd: String, timeoutMs: Long = 4000): String? {
+        var proc: java.lang.Process? = null
+        val job = shellPool.submit<String?> {
+            val m = Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
+            m.isAccessible = true
+            val p = m.invoke(null, arrayOf("sh", "-c", cmd.joinToString(" ")), null, null) as java.lang.Process
+            proc = p
+            val out = p.inputStream.bufferedReader().use { it.readText() }
+            if (p.waitFor() == 0) out.trim() else null
+        }
+        return runCatching { job.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            .getOrElse { job.cancel(true); runCatching { proc?.destroy() }; null }
+    }
+
+    @Volatile private var inputManager: Any? = null
+    @Volatile var lastInputError: String? = null
+        private set
+
+    private fun inputManager(): Any {
+        inputManager?.let { return it }
+        HiddenApiBypass.addHiddenApiExemptions("")
+        val binder: IBinder = ShizukuBinderWrapper(SystemServiceHelper.getSystemService("input"))
+        val stub = Class.forName("android.hardware.input.IInputManager\$Stub")
+        val im = stub.getMethod("asInterface", IBinder::class.java).invoke(null, binder)!!
+        inputManager = im
+        return im
+    }
+
+    /**
+     * Presses a key (Back, Home, Recents) as the system would, through the input service with
+     * Shizuku's rights. A direct binder call: no shell process to spawn, so it's instant and
+     * can't hang. Falls back to `input keyevent` if the binder call fails.
+     */
+    fun pressKey(code: Int): Boolean {
+        val ok = runCatching {
+            val im = inputManager()
+            val inject = im.javaClass.methods.first { it.name == "injectInputEvent" && it.parameterTypes.size == 2 }
+            val now = android.os.SystemClock.uptimeMillis()
+            for (action in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+                val ev = android.view.KeyEvent(
+                    now, now, action, code, 0, 0,
+                    android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                    android.view.KeyEvent.FLAG_FROM_SYSTEM or android.view.KeyEvent.FLAG_VIRTUAL_HARD_KEY,
+                    android.view.InputDevice.SOURCE_KEYBOARD,
+                )
+                val sent = inject.invoke(im, ev, 0) as? Boolean ?: true // 0 = async
+                if (!sent) error("injectInputEvent refused key $code")
+            }
+            true
+        }.getOrElse { e ->
+            forget()
+            val root = generateSequence(e) { it.cause }.last()
+            lastInputError = "${root.javaClass.simpleName}: ${root.message}".take(160)
+            false
+        }
+        if (ok) { lastInputError = null; return true }
+        return shell("input keyevent $code", timeoutMs = 2500) != null
+    }
 
     /**
      * Android only lets an app keep about 200dp of each screen edge away from the system back

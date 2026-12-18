@@ -408,10 +408,18 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (hideNav) controller.hide(WindowInsetsCompat.Type.navigationBars())
                 else controller.show(WindowInsetsCompat.Type.navigationBars())
-                // Neon: the HUD shows battery and time itself, so the status bar goes.
-                // In the drawer it stays visible: hidden, it pops back as a white strip when the keyboard opens.
-                if (look == Look.Neon && !drawerOpen) controller.hide(WindowInsetsCompat.Type.statusBars())
-                else controller.show(WindowInsetsCompat.Type.statusBars())
+                // The status bar always stays, so the layout never jumps when it comes and goes.
+                // Neon blanks its icons instead: the HUD shows battery and time itself. "Low profile"
+                // tells the system bar to hide notification and status icons, and dark icons on the
+                // black HUD hide what an OEM still draws. Only this window: other apps keep theirs.
+                controller.show(WindowInsetsCompat.Type.statusBars())
+                val blank = look == Look.Neon
+                val lowProfile = 1 shl 2 // WindowInsetsController.APPEARANCE_LOW_PROFILE_BARS (hidden in the SDK)
+                window.insetsController?.setSystemBarsAppearance(if (blank) lowProfile else 0, lowProfile)
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = if (blank) window.decorView.systemUiVisibility or android.view.View.SYSTEM_UI_FLAG_LOW_PROFILE
+                    else window.decorView.systemUiVisibility and android.view.View.SYSTEM_UI_FLAG_LOW_PROFILE.inv()
+                controller.isAppearanceLightStatusBars = blank
                 onDispose { }
             }
 

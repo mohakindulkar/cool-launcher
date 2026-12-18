@@ -245,6 +245,7 @@ class EdgeBarService : Service() {
             owner.stop()
         }
         io.shutdown()
+        keys.shutdown()
         super.onDestroy()
     }
 
@@ -317,8 +318,24 @@ class EdgeBarService : Service() {
             setContent { EdgePanel(ui) }
         }
         panelView = view
+        // Hidden until a swipe starts. A full-screen overlay that's always there makes apps that
+        // guard against tapjacking (Google's account menu, ⋮ menus, payment screens) ignore taps.
+        view.visibility = View.GONE
         wm.addView(view, params)
         HighRefresh.requestOnView(view)
+    }
+
+    private val hidePanel = Runnable { panelView?.visibility = View.GONE }
+
+    private fun showPanel() {
+        main.removeCallbacks(hidePanel)
+        if (panelView?.visibility != View.VISIBLE) panelView?.visibility = View.VISIBLE
+    }
+
+    /** Leaves time for the rail and back arrow to animate out, then hides the overlay again. */
+    private fun hidePanelSoon() {
+        main.removeCallbacks(hidePanel)
+        main.postDelayed(hidePanel, 650)
     }
 
     private fun refreshHandle() {
@@ -342,7 +359,16 @@ class EdgeBarService : Service() {
 
     // ---- System actions through Shizuku ----
 
-    private fun key(code: Int) = io.execute { ShizukuTasks.shell("input keyevent $code") }
+    /** Key presses get their own thread, so a slow Recents fetch can never delay Back. */
+    private val keys = Executors.newSingleThreadExecutor()
+
+    private fun key(code: Int) = keys.execute {
+        val ok = ShizukuTasks.pressKey(code)
+        prefs.edit().apply {
+            if (ok) remove("input_error")
+            else putString("input_error", ShizukuTasks.lastInputError ?: "Shizuku didn't run the key press")
+        }.apply()
+    }
 
     private fun goHome() {
         if (ShizukuTasks.state(this) == ShizukuState.Ready) key(3) // KEYCODE_HOME
@@ -353,6 +379,7 @@ class EdgeBarService : Service() {
     // ---- Gesture outcomes, called by HandleView ----
 
     fun beginSwitch(anchorY: Float, fromLeft: Boolean = false) {
+        showPanel()
         ui.railFromLeft = fromLeft
         ui.anchorY = anchorY
         ui.selected = 0
@@ -412,6 +439,7 @@ class EdgeBarService : Service() {
         val sel = ui.selected
         val item = ui.items.getOrNull(sel + 1)
         ui.active = false
+        hidePanelSoon()
         when {
             sel == -1 -> goHome()
             item == null || (sel == 0 && !ui.zeroLaunches) -> Unit
@@ -422,7 +450,7 @@ class EdgeBarService : Service() {
         }
     }
 
-    fun cancelSwitch() { ui.active = false }
+    fun cancelSwitch() { ui.active = false; hidePanelSoon() }
 
     /** Brings an app's task to the front by starting its launcher activity. */
     private fun launchPackage(pkg: String) {
@@ -432,6 +460,7 @@ class EdgeBarService : Service() {
     }
 
     fun updateBack(progress: Float, anchorY: Float, fromLeft: Boolean = false) {
+        showPanel()
         ui.backFromLeft = fromLeft
         ui.backAnchorY = anchorY
         ui.backProgress = progress
@@ -440,6 +469,7 @@ class EdgeBarService : Service() {
     fun endBack(commit: Boolean) {
         if (commit) key(4) // KEYCODE_BACK
         ui.backProgress = 0f
+        if (!ui.active) hidePanelSoon()
     }
 
     fun recents() { key(187) } // KEYCODE_APP_SWITCH

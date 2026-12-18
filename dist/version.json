@@ -1,11 +1,13 @@
 {
-  "versionCode": 23,
-  "versionName": "0.5.1",
-  "sizeBytes": 3513501,
-  "notes": "Tell whether your phone allows full-edge back, and keep trying to claim it",
+  "versionCode": 24,
+  "versionName": "0.5.2",
+  "sizeBytes": 3529885,
+  "notes": "Back gesture fixed, no more frozen menus, status bar back with icons hidden",
   "changes": [
-    "Edge strip now spans almost the whole edge (94%)",
-    "Permissions screen now shows the edge-back zone your phone actually allows, so we can see if Funtouch is reverting it",
-    "Retries claiming the full edge each time you use the bar"
+    "Back, Home and Recents are now pressed through a direct Shizuku system call instead of a shell command, so they're instant and can't hang",
+    "The switcher overlay only exists while you swipe, so menus in the Google app and others respond to taps again",
+    "Shizuku connections reconnect after Shizuku restarts, and shell commands time out, so the switcher stops dying after a while",
+    "Status bar stays on screen (no layout jumps); on the Neon home its icons are hidden",
+    "Permissions shows the error if a Back press ever fails"
   ]
 }

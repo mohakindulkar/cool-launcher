@@ -82,7 +82,8 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
     PermissionItem(
         "Shizuku",
         (context.getSharedPreferences("launcher", 0).let { sp ->
-            sp.getString("shizuku_error", null)?.let { "Connected, but listing recent apps failed: $it" }
+            sp.getString("input_error", null)?.let { "Connected, but the last Back/Home press failed: $it" }
+                ?: sp.getString("shizuku_error", null)?.let { "Connected, but listing recent apps failed: $it" }
                 ?: buildString {
                     append("Needed for the edge bar to act: back, home, recents and app switch are sent through Shizuku. It also gives the switcher the system's exact Recents list.")
                     val lim = sp.getInt("gesture_limit_value", 0)
