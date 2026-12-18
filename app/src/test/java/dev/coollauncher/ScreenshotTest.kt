@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -421,6 +422,35 @@ class ScreenshotTest {
     @Test fun unlockBraindanceSnap() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Braindance, 0.66f, "unlock_braindance_snap")
     @Test fun unlockPsychosisSpike() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Cyberpsychosis, 0.4f, "unlock_psychosis_spike")
     @Test fun unlockPsychosisStable() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Cyberpsychosis, 0.78f, "unlock_psychosis_stable")
+
+    private fun powerOff(t: Float, name: String) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            NeonTheme(Accent.Auto) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        val (sx, sy) = dev.coollauncher.ui.neon.powerOffScale(t)
+                        scaleX = sx; scaleY = sy
+                        alpha = if (t > 0.62f) 0f else 1f
+                    }) {
+                        Wallpaper {
+                            NeonHome(
+                                face = NeonClock.Hud, onFace = {}, music = MusicState.Idle, bars = AudioBars(28),
+                                musicCallbacks = MusicCallbacks({}, {}, {}, {}, {}, {}, {}),
+                                favorites = emptyList(), mono = false,
+                                onLaunch = { _, _ -> }, onRemoveFavorite = {}, onAppInfo = {}, onOpenDrawer = {},
+                                bootKey = 0, animateTelemetry = false,
+                            )
+                        }
+                    }
+                    dev.coollauncher.ui.neon.PowerOffFx(t)
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("../screenshots/$name.png")
+    }
+    @Test fun powerOffSqueeze() = powerOff(0.3f, "poweroff_squeeze")
+    @Test fun powerOffDot() = powerOff(0.68f, "poweroff_dot")
 
     @Test fun neonTear() {
         compose.mainClock.autoAdvance = false

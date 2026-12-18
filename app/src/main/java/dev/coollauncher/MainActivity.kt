@@ -88,6 +88,9 @@ import dev.coollauncher.ui.drawer.RenameGroupDialog
 import dev.coollauncher.ui.gestures.HomeSwipeHandler
 import dev.coollauncher.ui.gestures.LongPressLedger
 import dev.coollauncher.ui.gestures.emptySpaceLongPress
+import dev.coollauncher.ui.gestures.emptySpaceDoubleTap
+import androidx.compose.foundation.background
+import kotlinx.coroutines.withContext
 import dev.coollauncher.ui.gestures.homeSwipes
 import dev.coollauncher.ui.home.HomeContent
 import dev.coollauncher.ui.home.SwipeReveal
@@ -195,6 +198,9 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val swipeRightBottomApp by vm.swipeRightBottomApp.collectAsStateWithLifecycle()
     val unlockFx by vm.prefs.unlockFx.collectAsStateWithLifecycle()
     val gameMode by vm.prefs.gameMode.collectAsStateWithLifecycle()
+    val doubleTapSleep by vm.prefs.doubleTapSleep.collectAsStateWithLifecycle()
+    // 0..1 while the "jack out" power-off animation plays, before the screen turns off.
+    val powerT = remember { Animatable(0f) }
     val shizuku by vm.shizuku.collectAsStateWithLifecycle()
     val edgeService by vm.edgeService.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
@@ -464,12 +470,43 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 onDispose { vm.bars.stop() }
             }
 
+            // Double tap on empty space: play "jack out", then turn the screen off through Shizuku.
+            fun sleepNow() {
+                if (powerT.isRunning) return
+                if (shizuku != ShizukuState.Ready) {
+                    Toast.makeText(context, "Double tap to sleep needs Shizuku running", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                scope.launch {
+                    when (unlockFx) {
+                        dev.coollauncher.data.UnlockFx.Off -> Unit
+                        dev.coollauncher.data.UnlockFx.Subtle -> powerT.animateTo(1f, tween(560, easing = LinearEasing))
+                        dev.coollauncher.data.UnlockFx.Full -> powerT.animateTo(1f, tween(820, easing = LinearEasing))
+                    }
+                    withContext(kotlinx.coroutines.Dispatchers.IO) { ShizukuTasks.pressKey(223) } // KEYCODE_SLEEP
+                    delay(700)
+                    powerT.snapTo(0f)
+                }
+            }
+            val pt = powerT.value
+            if (pt > 0f) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black))
+
             // One detector over every layer, so a swipe that starts on a widget still counts.
             Box(
                 Modifier
                     .fillMaxSize()
                     .homeSwipes(swipesEnabled, ledger, handler)
-                    .drawerPull(pullEnabled, pullState, pullHandler),
+                    .drawerPull(pullEnabled, pullState, pullHandler)
+                    .then(
+                        if (pt > 0f) Modifier
+                            .graphicsLayer {
+                                val (psx, psy) = dev.coollauncher.ui.neon.powerOffScale(pt)
+                                scaleX = psx; scaleY = psy
+                                alpha = if (pt > 0.62f) 0f else 1f
+                            }
+                            .neonTear(dev.coollauncher.ui.neon.powerOffTear(pt), LocalNeon.current)
+                        else Modifier,
+                    ),
             ) {
             // ---- Home layer: sinks back and blurs as the drawer rises; leans with side swipes. ----
             val d = drawer.value
@@ -488,7 +525,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         cameraDistance = 14f * density.density
                     }
                     .blur((24f * d).dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
-                    .emptySpaceLongPress(ledger, enabled = !drawerVisible) { settingsOpen = true },
+                    .emptySpaceLongPress(ledger, enabled = !drawerVisible) { settingsOpen = true }
+                    .emptySpaceDoubleTap(enabled = doubleTapSleep && !drawerVisible) { sleepNow() },
             ) {
                 val musicState = when {
                     !mediaAccess -> MusicState.NoAccess
@@ -639,6 +677,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
         }
 
         lockTarget?.let { TargetLock(it, lockT.value) }
+        if (powerT.value > 0f) dev.coollauncher.ui.neon.PowerOffFx(powerT.value)
 
         // ---- Sheets and dialogs ----
         if (settingsOpen) {
@@ -650,7 +689,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     look = look, accent = accent, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
                     weatherPlace = dev.coollauncher.system.Place.decode(weatherPlace)?.name.orEmpty(),
                     swipeLeftBottomApp = swipeLeftBottomApp, swipeRightBottomApp = swipeRightBottomApp,
-                    unlockFx = unlockFx, gameMode = gameMode,
+                    unlockFx = unlockFx, gameMode = gameMode, doubleTapSleep = doubleTapSleep,
                     purgeKeepCount = purgeKeep.size, purgeForceCount = purgeForce.size,
                     edgeLog = remember(settingsOpen, edgeLogTick) { dev.coollauncher.edge.EdgeLog.read(context) },
                     missingPermissions = remember(settingsOpen, isDefaultHome, shizuku) {
@@ -690,6 +729,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         } else dev.coollauncher.system.Permissions.openOverlay(context)
                     },
                     onGameMode = vm.prefs::setGameMode,
+                    onDoubleTapSleep = vm.prefs::setDoubleTapSleep,
                     onEdgeHandle = vm.prefs::setEdgeHandle,
                     onEnableEdge = { dev.coollauncher.system.Permissions.startEdgeBar(context) },
                     onShizuku = {

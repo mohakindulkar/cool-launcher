@@ -158,7 +158,7 @@ class EdgeBarService : Service() {
                 else -> keyguardLocked()
             }
             refreshHandle()
-            if (i.action == Intent.ACTION_SCREEN_OFF) removeFx()
+            if (i.action == Intent.ACTION_SCREEN_OFF) { removeFx(); armFx() }
             if (wasLocked && !screenLocked) playUnlockFx()
             if (screenLocked && i.action == Intent.ACTION_SCREEN_ON) main.post(unlockWatch)
         }
@@ -183,7 +183,7 @@ class EdgeBarService : Service() {
                 playUnlockFx()
                 reclaimSoon()
             } else {
-                main.postDelayed(this, 500)
+                main.postDelayed(this, 120)
             }
         }
     }
@@ -380,6 +380,8 @@ class EdgeBarService : Service() {
 
     private var fxView: ComposeView? = null
     private var lastFxAt = 0L
+    /** Set once the armed animation should start moving. */
+    private var fxRunning = androidx.compose.runtime.mutableStateOf(false)
 
     private fun removeFx() {
         val v = fxView ?: return
@@ -389,19 +391,45 @@ class EdgeBarService : Service() {
     }
 
     /**
+     * Gets the next unlock animation ready while the screen is off: the window is added and
+     * composed, holding its first frame. The lock screen sits above app overlays, so nothing
+     * shows until it goes away, and then the animation is already covering the home screen
+     * instead of popping in a second later.
+     */
+    private fun armFx() {
+        val level = UnlockFx.entries.getOrElse(prefs.getInt("unlock_fx", UnlockFx.Full.ordinal)) { UnlockFx.Full }
+        if (level == UnlockFx.Off || gameActive) return
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (landscape) return
+        showFx(level, running = false)
+    }
+
+    /**
      * Plays Braindance boot or Cyberpsychosis spike (picked at random) over whatever is on
      * screen, once per unlock. The window never takes touches, so you can start using the phone
      * straight away; it removes itself when the animation ends.
      */
     private fun playUnlockFx(preview: Boolean = false) {
         val level = UnlockFx.entries.getOrElse(prefs.getInt("unlock_fx", UnlockFx.Full.ordinal)) { UnlockFx.Full }
+        // Already armed behind the lock screen: just start it.
+        if (fxView != null && !fxRunning.value) { startFx(fxView!!); return }
         if (level == UnlockFx.Off && !preview) return
         val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         if (!preview && (gameActive || landscape)) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (!preview && now - lastFxAt < 4000) return
         if (fxView != null) return
-        lastFxAt = now
+        showFx(level, running = true)
+    }
+
+    private fun startFx(view: ComposeView) {
+        lastFxAt = android.os.SystemClock.elapsedRealtime()
+        fxRunning.value = true
+        // Safety net: never leave the overlay up if the animation is interrupted.
+        main.postDelayed({ if (fxView === view) removeFx() }, 4000)
+    }
+
+    private fun showFx(level: UnlockFx, running: Boolean) {
         val intensity = if (level == UnlockFx.Subtle) 0.55f else 1f
         val kind = dev.coollauncher.ui.neon.UnlockFxKind.entries.random()
         val accent = dev.coollauncher.data.Accent.entries.getOrElse(prefs.getInt("accent", dev.coollauncher.data.Accent.Auto.ordinal)) { dev.coollauncher.data.Accent.Auto }
@@ -420,12 +448,14 @@ class EdgeBarService : Service() {
         ).apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
+        val runningState = androidx.compose.runtime.mutableStateOf(false)
+        fxRunning = runningState
         val view = ComposeView(this).apply {
             setViewTreeLifecycleOwner(owner)
             setViewTreeSavedStateRegistryOwner(owner)
             setContent {
                 val content: @androidx.compose.runtime.Composable () -> Unit = {
-                    dev.coollauncher.ui.neon.UnlockFxOverlay(kind, intensity) { main.post { removeFx() } }
+                    dev.coollauncher.ui.neon.UnlockFxOverlay(kind, intensity, runningState.value) { main.post { removeFx() } }
                 }
                 if (mode != null) dev.coollauncher.ui.neon.NeonTheme(accent, mode, content)
                 else dev.coollauncher.ui.neon.NeonTheme(accent, content = content)
@@ -434,8 +464,7 @@ class EdgeBarService : Service() {
         fxView = view
         if (runCatching { wm.addView(view, params) }.isFailure) { fxView = null; return }
         HighRefresh.requestOnView(view)
-        // Safety net: never leave the overlay up if the animation is interrupted.
-        main.postDelayed({ if (fxView === view) removeFx() }, 4000)
+        if (running) startFx(view)
     }
 
     override fun onDestroy() {

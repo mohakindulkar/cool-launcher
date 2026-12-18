@@ -175,6 +175,10 @@ class Prefs(context: Context) {
     val unlockFx = unlockFxPref.state
     fun setUnlockFx(v: UnlockFx) = unlockFxPref.set(v)
 
+    private val doubleTapSleepPref = boolPref("double_tap_sleep", true)
+    val doubleTapSleep = doubleTapSleepPref.state
+    fun setDoubleTapSleep(v: Boolean) = doubleTapSleepPref.set(v)
+
     private val gameModePref = boolPref("game_mode", true)
     val gameMode = gameModePref.state
     fun setGameMode(v: Boolean) = gameModePref.set(v)

@@ -1,12 +1,10 @@
 {
-  "versionCode": 28,
-  "versionName": "0.6.0",
-  "sizeBytes": 3547589,
-  "notes": "Cyberpunk icon, unlock animations, game mode, split side swipes",
+  "versionCode": 29,
+  "versionName": "0.6.1",
+  "sizeBytes": 3563969,
+  "notes": "Double tap to sleep with a power-off animation; unlock animation no longer lags",
   "changes": [
-    "New cyberpunk app icon",
-    "Unlock animation: Braindance boot or Cyberpsychosis spike at random (Off/Subtle/Full, Preview)",
-    "Game mode: removes overlays and frees the launcher while a game runs in landscape",
-    "Lower-half side swipes can open two other apps"
+    "Double tap empty home space: jack-out animation, then the screen turns off (Shizuku)",
+    "Unlock animation is armed while the screen is off, so it shows the instant you unlock"
   ]
 }

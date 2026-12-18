@@ -39,11 +39,14 @@ private const val PSYCHOSIS_MS = 1650
 
 /** Plays one sequence from start to finish, then calls [onDone] so the overlay can go. */
 @Composable
-fun UnlockFxOverlay(kind: UnlockFxKind, intensity: Float, onDone: () -> Unit) {
+fun UnlockFxOverlay(kind: UnlockFxKind, intensity: Float, running: Boolean = true, onDone: () -> Unit) {
     val t = remember { Animatable(0f) }
     val base = if (kind == UnlockFxKind.Braindance) BRAINDANCE_MS else PSYCHOSIS_MS
     val duration = (base * (0.6f + 0.4f * intensity)).toInt()
-    LaunchedEffect(Unit) {
+    // While not running it holds its first frame, so it can sit ready behind the lock screen
+    // and cover the home screen the moment the lock screen goes away.
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
         t.animateTo(1f, tween(duration, easing = LinearEasing))
         onDone()
     }
@@ -254,3 +257,60 @@ private fun DrawScope.hazardFrame(thick: Float, col: Color, alpha: Float) {
 
 private fun DrawScope.px(v: Float) = v * density
 private fun DrawScope.px(v: Int) = v * density
+
+// ---- Power off: "jack out" ----
+
+/** How much of the real home screen is left at progress [t]: (scaleX, scaleY). */
+fun powerOffScale(t: Float): Pair<Float, Float> {
+    val sy = 1f - 0.994f * smooth(0.06f, 0.46f, t)
+    val sx = 1f - 0.99f * smooth(0.48f, 0.7f, t)
+    return sx to sy
+}
+
+/** A short burst of tearing at the start, fed to Modifier.neonTear on the home screen. */
+fun powerOffTear(t: Float): Float = pulse(t, 0.06f, 0.08f) * 0.9f
+
+/**
+ * Drawn over the home screen while it collapses like an old CRT tube switching off: the
+ * picture glitches, squeezes into a glowing line with red and cyan ghosts, the line pulls in
+ * to a dot that fades, and "JACKING OUT" resolves underneath before the screen goes dark.
+ */
+@Composable
+fun PowerOffFx(t: Float, modifier: Modifier = Modifier.fillMaxSize()) {
+    val c = LocalNeon.current
+    val m = rememberTextMeasurer()
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val cy = h / 2f
+        val (sx, sy) = powerOffScale(t)
+        val bandH = max(px(2f), h * sy)
+        val bandW = w * sx
+        // The squeezed picture glows brighter the thinner it gets.
+        val glow = smooth(0.2f, 0.5f, t) * (1f - smooth(0.72f, 0.92f, t))
+        if (glow > 0f) {
+            drawRect(Color.White, Offset((w - bandW) / 2f, cy - bandH / 2f), Size(bandW, bandH), alpha = 0.9f * glow)
+            val g = px(3f) * (1f - smooth(0.6f, 0.8f, t)) + px(1f)
+            drawRect(c.alert, Offset((w - bandW) / 2f - g, cy - bandH / 2f - g), Size(bandW, px(1.5f)), alpha = 0.8f * glow, blendMode = BlendMode.Plus)
+            drawRect(c.signal, Offset((w - bandW) / 2f + g, cy + bandH / 2f + g), Size(bandW, px(1.5f)), alpha = 0.8f * glow, blendMode = BlendMode.Plus)
+        }
+        // The last dot of light.
+        val dot = smooth(0.62f, 0.7f, t) * (1f - smooth(0.78f, 0.96f, t))
+        if (dot > 0f) {
+            drawCircle(c.signal, px(18f), Offset(w / 2f, cy), alpha = 0.25f * dot)
+            drawCircle(Color.White, px(4f), Offset(w / 2f, cy), alpha = dot)
+        }
+        // Scrambled text resolving underneath.
+        val textA = smooth(0.14f, 0.24f, t) * (1f - smooth(0.82f, 0.95f, t))
+        if (textA > 0f) {
+            val head = "JACKING OUT"
+            val rnd = Random((t * 40).toInt() * 31 + 7)
+            val resolved = (head.length * smooth(0.18f, 0.6f, t)).toInt()
+            val shown = buildString { head.forEachIndexed { i, ch -> append(if (i < resolved || ch == ' ') ch else SCRAMBLE[rnd.nextInt(SCRAMBLE.length)]) } }
+            val y = cy + px(56f)
+            centred(m, shown, display(26f), y, c.signal, -px(2f), alpha = textA)
+            centred(m, shown, display(26f), y, c.alert, px(2f), alpha = textA)
+            centred(m, "NEURAL LINK SEVERED // SEE YOU SOON", mono(11f), y + px(34f), c.dim, alpha = textA)
+        }
+    }
+}

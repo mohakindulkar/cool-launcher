@@ -78,6 +78,7 @@ data class SettingsState(
     val swipeRightBottomApp: AppInfo? = null,
     val unlockFx: dev.coollauncher.data.UnlockFx = dev.coollauncher.data.UnlockFx.Full,
     val gameMode: Boolean = true,
+    val doubleTapSleep: Boolean = true,
 )
 
 class SettingsActions(
@@ -116,6 +117,7 @@ class SettingsActions(
     val onUnlockFx: (dev.coollauncher.data.UnlockFx) -> Unit = {},
     val onPreviewUnlockFx: () -> Unit = {},
     val onGameMode: (Boolean) -> Unit = {},
+    val onDoubleTapSleep: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -282,6 +284,14 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
             Item("Preview", "Closes settings and plays one at random.") {
                 FilledTonalButton(onClick = actions.onPreviewUnlockFx) { Text("Play") }
             }
+            Toggle(
+                "Double tap to sleep",
+                "Double tap empty space on the home screen: the screen collapses into a line and a dot (\"jacking out\"), " +
+                    "then turns off. Uses the same Off / Subtle / Full setting. Needs Shizuku. " +
+                    "The power button can't play it: Android turns the screen off before any app hears about it.",
+                state.doubleTapSleep,
+                actions.onDoubleTapSleep,
+            )
 
             Label(nm("Combat mode (games)", "Game mode"))
             Toggle(

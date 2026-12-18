@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -58,5 +59,36 @@ fun Modifier.emptySpaceLongPress(ledger: LongPressLedger, enabled: Boolean = tru
             // A child's long-press fires on the same timeout: give it a moment to report.
             withTimeoutOrNull(90) { awaitPointerEvent(PointerEventPass.Final) }
             if (!ledger.childHandledRecently()) onLongPress()
+        }
+    }
+
+/**
+ * Double tap on empty home space. Reads the Final pass and gives up on any tap a child
+ * consumed (an icon, the clock's own double tap, the music card), so only bare space counts.
+ */
+fun Modifier.emptySpaceDoubleTap(enabled: Boolean, onDoubleTap: () -> Unit): Modifier =
+    if (!enabled) this else pointerInput(onDoubleTap) {
+        var lastUp = 0L
+        var lastPos = androidx.compose.ui.geometry.Offset.Zero
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+            while (true) {
+                val e = awaitPointerEvent(PointerEventPass.Final)
+                val c = e.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                if (c.isConsumed) { lastUp = 0L; return@awaitEachGesture }
+                if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) { lastUp = 0L; return@awaitEachGesture }
+                if (!c.pressed) {
+                    if (c.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) { lastUp = 0L; return@awaitEachGesture }
+                    val near = (c.position - lastPos).getDistance() < 80.dp.toPx()
+                    if (lastUp != 0L && c.uptimeMillis - lastUp < viewConfiguration.doubleTapTimeoutMillis && near) {
+                        lastUp = 0L
+                        onDoubleTap()
+                    } else {
+                        lastUp = c.uptimeMillis
+                        lastPos = c.position
+                    }
+                    return@awaitEachGesture
+                }
+            }
         }
     }
