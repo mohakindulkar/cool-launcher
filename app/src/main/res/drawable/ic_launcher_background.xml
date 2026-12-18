@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#2F3A17" />
-</shape>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#050505" android:pathData="M0,0H108V108H0Z" />
+    <!-- faint cyan grid -->
+    <path android:fillColor="#00F0FF" android:fillAlpha="0.07"
+        android:pathData="M27,0H27.4V108H27Z M54,0H54.4V108H54Z M81,0H81.4V108H81Z M0,27H108V27.4H0Z M0,54H108V54.4H0Z M0,81H108V81.4H0Z" />
+    <!-- scanlines -->
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.035" android:pathData="M0,1H108V1.5H0Z M0,4H108V4.5H0Z M0,7H108V7.5H0Z M0,10H108V10.5H0Z M0,13H108V13.5H0Z M0,16H108V16.5H0Z M0,19H108V19.5H0Z M0,22H108V22.5H0Z M0,25H108V25.5H0Z M0,28H108V28.5H0Z M0,31H108V31.5H0Z M0,34H108V34.5H0Z M0,37H108V37.5H0Z M0,40H108V40.5H0Z M0,43H108V43.5H0Z M0,46H108V46.5H0Z M0,49H108V49.5H0Z M0,52H108V52.5H0Z M0,55H108V55.5H0Z M0,58H108V58.5H0Z M0,61H108V61.5H0Z M0,64H108V64.5H0Z M0,67H108V67.5H0Z M0,70H108V70.5H0Z M0,73H108V73.5H0Z M0,76H108V76.5H0Z M0,79H108V79.5H0Z M0,82H108V82.5H0Z M0,85H108V85.5H0Z M0,88H108V88.5H0Z M0,91H108V91.5H0Z M0,94H108V94.5H0Z M0,97H108V97.5H0Z M0,100H108V100.5H0Z M0,103H108V103.5H0Z M0,106H108V106.5H0Z" />
+</vector>

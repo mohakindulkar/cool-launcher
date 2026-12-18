@@ -39,6 +39,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.coollauncher.data.EdgeHandle
+import dev.coollauncher.data.UnlockFx
 import dev.coollauncher.system.HighRefresh
 import dev.coollauncher.system.Permissions
 import java.util.concurrent.Executors
@@ -108,6 +109,21 @@ class EdgeBarService : Service() {
         fun stop(context: Context) {
             runCatching { context.stopService(Intent(context, EdgeBarService::class.java)) }
         }
+
+        private const val ACTION_PREVIEW_FX = "dev.coollauncher.PREVIEW_UNLOCK_FX"
+
+        /** Plays an unlock animation right away (the Preview button in settings). */
+        fun previewUnlockFx(context: Context) {
+            val i = Intent(context, EdgeBarService::class.java).setAction(ACTION_PREVIEW_FX)
+            runCatching { ContextCompat.startForegroundService(context, i) }
+        }
+
+        /** The service is needed while either the edge bar or the unlock animation is on. */
+        fun wanted(context: Context): Boolean {
+            val p = context.getSharedPreferences("launcher", MODE_PRIVATE)
+            return p.getBoolean("edge_bar_enabled", true) ||
+                p.getInt("unlock_fx", UnlockFx.Full.ordinal) != UnlockFx.Off.ordinal
+        }
     }
 
     private lateinit var wm: WindowManager
@@ -135,12 +151,15 @@ class EdgeBarService : Service() {
         override fun onReceive(c: Context, i: Intent) {
             // Screen on without a lock screen (no lock, or Smart Lock) never sends USER_PRESENT,
             // which used to leave the strips switched off; ask the keyguard instead.
+            val wasLocked = screenLocked
             screenLocked = when (i.action) {
                 Intent.ACTION_SCREEN_OFF -> true
                 Intent.ACTION_USER_PRESENT -> false
                 else -> keyguardLocked()
             }
             refreshHandle()
+            if (i.action == Intent.ACTION_SCREEN_OFF) removeFx()
+            if (wasLocked && !screenLocked) playUnlockFx()
             if (screenLocked && i.action == Intent.ACTION_SCREEN_ON) main.post(unlockWatch)
         }
     }
@@ -161,6 +180,7 @@ class EdgeBarService : Service() {
                 screenLocked = false
                 EdgeLog.add(this@EdgeBarService, "Unlocked: strips back")
                 refreshHandle()
+                playUnlockFx()
                 reclaimSoon()
             } else {
                 main.postDelayed(this, 500)
@@ -207,6 +227,7 @@ class EdgeBarService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground() // safe to call again; satisfies the 5s foreground deadline
+        if (intent?.action == ACTION_PREVIEW_FX) main.postDelayed({ playUnlockFx(preview = true) }, 350)
         return START_STICKY
     }
 
@@ -270,8 +291,151 @@ class EdgeBarService : Service() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        val landscape = newConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        main.removeCallbacks(gameCheck)
+        if (landscape) {
+            removeFx()
+            if (prefs.getBoolean("game_mode", true)) {
+                gameChecks = 0
+                main.postDelayed(gameCheck, 500)
+            }
+        } else if (gameActive) {
+            exitGameMode()
+        }
+        if (gameActive) return
         refreshHandle()
         reclaimSoon()
+    }
+
+    // ---- Game mode ----
+
+    private var gameActive = false
+    private var gameChecks = 0
+
+    /**
+     * Landscape: find out what's in front. A game that's just starting may still be behind its
+     * launcher (Stage Z-Tune opens CODM), so look a few times over the next couple of seconds.
+     */
+    private val gameCheck: Runnable = object : Runnable {
+        override fun run() {
+            if (gameActive) return
+            val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            if (!landscape) return
+            io.execute {
+                val pkg = foregroundPackage()
+                val game = pkg != null && GameMode.isGame(this@EdgeBarService, pkg)
+                main.post {
+                    val stillLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    when {
+                        !stillLandscape || gameActive -> Unit
+                        game -> enterGameMode(pkg!!)
+                        ++gameChecks < 4 -> main.postDelayed(this, 700)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun foregroundPackage(): String? {
+        if (ShizukuTasks.state(this) == ShizukuState.Ready) {
+            runCatching { ShizukuTasks.recentTasks(this, 1).firstOrNull()?.packageName }.getOrNull()?.let { return it }
+        }
+        return Permissions.recentPackages(this, 1).firstOrNull()
+    }
+
+    /** Removes every window this service owns and frees what it can, until the game ends. */
+    private fun enterGameMode(pkg: String) {
+        gameActive = true
+        main.removeCallbacks(reclaim)
+        main.removeCallbacks(hidePanel)
+        main.removeCallbacks(unlockWatch)
+        removeFx()
+        handleView?.let { runCatching { wm.removeView(it) } }
+        leftView?.let { runCatching { wm.removeView(it) } }
+        panelView?.let { (it as? ComposeView)?.disposeComposition(); runCatching { wm.removeView(it) } }
+        handleView = null; handleParams = null
+        leftView = null; leftParams = null
+        panelView = null
+        ui.active = false
+        ui.items = emptyList()
+        iconCache.clear()
+        labelCache.clear()
+        launchable.clear()
+        shizukuTasks = null
+        GameMode.set(true, pkg)
+        EdgeLog.add(this, "Game mode on: $pkg")
+    }
+
+    private fun exitGameMode() {
+        gameActive = false
+        GameMode.set(false, null)
+        EdgeLog.add(this, "Game mode off")
+        addPanel()
+        addHandle()
+        addLeftHandle()
+        reclaimSoon()
+    }
+
+    // ---- Unlock animation ----
+
+    private var fxView: ComposeView? = null
+    private var lastFxAt = 0L
+
+    private fun removeFx() {
+        val v = fxView ?: return
+        fxView = null
+        v.disposeComposition()
+        runCatching { wm.removeView(v) }
+    }
+
+    /**
+     * Plays Braindance boot or Cyberpsychosis spike (picked at random) over whatever is on
+     * screen, once per unlock. The window never takes touches, so you can start using the phone
+     * straight away; it removes itself when the animation ends.
+     */
+    private fun playUnlockFx(preview: Boolean = false) {
+        val level = UnlockFx.entries.getOrElse(prefs.getInt("unlock_fx", UnlockFx.Full.ordinal)) { UnlockFx.Full }
+        if (level == UnlockFx.Off && !preview) return
+        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        if (!preview && (gameActive || landscape)) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!preview && now - lastFxAt < 4000) return
+        if (fxView != null) return
+        lastFxAt = now
+        val intensity = if (level == UnlockFx.Subtle) 0.55f else 1f
+        val kind = dev.coollauncher.ui.neon.UnlockFxKind.entries.random()
+        val accent = dev.coollauncher.data.Accent.entries.getOrElse(prefs.getInt("accent", dev.coollauncher.data.Accent.Auto.ordinal)) { dev.coollauncher.data.Accent.Auto }
+        val mode = runCatching {
+            dev.coollauncher.system.neonModeFor(dev.coollauncher.system.phoneStateNow(this), java.time.LocalTime.now().hour)
+        }.getOrNull()
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        val view = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(owner)
+            setViewTreeSavedStateRegistryOwner(owner)
+            setContent {
+                val content: @androidx.compose.runtime.Composable () -> Unit = {
+                    dev.coollauncher.ui.neon.UnlockFxOverlay(kind, intensity) { main.post { removeFx() } }
+                }
+                if (mode != null) dev.coollauncher.ui.neon.NeonTheme(accent, mode, content)
+                else dev.coollauncher.ui.neon.NeonTheme(accent, content = content)
+            }
+        }
+        fxView = view
+        if (runCatching { wm.addView(view, params) }.isFailure) { fxView = null; return }
+        HighRefresh.requestOnView(view)
+        // Safety net: never leave the overlay up if the animation is interrupted.
+        main.postDelayed({ if (fxView === view) removeFx() }, 4000)
     }
 
     override fun onDestroy() {
@@ -284,6 +448,8 @@ class EdgeBarService : Service() {
             handleView?.let { runCatching { wm.removeView(it) } }
             leftView?.let { runCatching { wm.removeView(it) } }
             panelView?.let { runCatching { wm.removeView(it) } }
+            removeFx()
+            if (gameActive) GameMode.set(false, null)
             owner.stop()
         }
         io.shutdown()

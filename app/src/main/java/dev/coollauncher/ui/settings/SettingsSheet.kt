@@ -74,6 +74,10 @@ data class SettingsState(
     val purgeKeepCount: Int = 0,
     val purgeForceCount: Int = 0,
     val edgeLog: List<String> = emptyList(),
+    val swipeLeftBottomApp: AppInfo? = null,
+    val swipeRightBottomApp: AppInfo? = null,
+    val unlockFx: dev.coollauncher.data.UnlockFx = dev.coollauncher.data.UnlockFx.Full,
+    val gameMode: Boolean = true,
 )
 
 class SettingsActions(
@@ -107,6 +111,11 @@ class SettingsActions(
     val onPurgeRules: () -> Unit = {},
     val onTestBack: () -> Unit = {},
     val onRestart: () -> Unit = {},
+    val onPickSwipeBottom: (String) -> Unit = {},
+    val onResetSwipeBottom: (String) -> Unit = {},
+    val onUnlockFx: (dev.coollauncher.data.UnlockFx) -> Unit = {},
+    val onPreviewUnlockFx: () -> Unit = {},
+    val onGameMode: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -199,12 +208,26 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
             Label("Swipes on the home screen")
             Item("Swipe up", "All apps") {}
             Item("Swipe down", "Notifications") {}
-            Item("Swipe right", "Google feed") {}
+            Hint("Sideways swipes on the upper half of the screen and the lower half can open different apps.")
+            Item("Swipe right, upper half", "Google feed") {}
             Item(
-                "Swipe left",
+                "Swipe left, upper half",
                 state.swipeLeftApp?.label ?: "Stage Z-Tune isn't installed. Choose an app.",
                 leading = state.swipeLeftApp?.let { app -> { Image(app.native, contentDescription = null, modifier = Modifier.size(36.dp)) } },
             ) { FilledTonalButton(onClick = actions.onPickSwipeLeft) { Text("Change") } }
+            for ((which, app) in listOf("right" to state.swipeRightBottomApp, "left" to state.swipeLeftBottomApp)) {
+                val same = if (which == "right") "Google feed" else state.swipeLeftApp?.label ?: "the upper-half app"
+                Item(
+                    "Swipe $which, lower half",
+                    app?.label ?: "Same as the upper half ($same). Choose an app to make it different.",
+                    leading = app?.let { a -> { Image(a.native, contentDescription = null, modifier = Modifier.size(36.dp)) } },
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (app != null) TextButton(onClick = { actions.onResetSwipeBottom(which) }) { Text("Reset") }
+                        FilledTonalButton(onClick = { actions.onPickSwipeBottom(which) }) { Text(if (app == null) "Choose" else "Change") }
+                    }
+                }
+            }
 
             Label(nm("Sandevistan (edge bar)", "Edge bar"))
             Hint("A thin strip on the right edge, in every app. Slide up on it to go back through recent apps, down for home, inward for back. Hold for recents.")
@@ -247,6 +270,28 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
             }
             Text("Handle", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 8.dp))
             Choice(EdgeHandle.entries, state.edgeHandle, { it.label }, actions.onEdgeHandle)
+
+            Label(nm("Neural boot (unlock animation)", "Unlock animation"))
+            Hint(
+                "Plays once each time you unlock, over whatever is on screen: either Braindance boot " +
+                    "(the picture splits into red, green and blue, scanlines roll, BD SYNC climbs to 100% and it snaps into focus) " +
+                    "or Cyberpsychosis spike (tearing, warnings, red hazard frames on a heartbeat, then it stabilises). " +
+                    "It never blocks touches. Needs \"display over other apps\". It can't show on the lock screen itself.",
+            )
+            Choice(dev.coollauncher.data.UnlockFx.entries, state.unlockFx, { it.label }, actions.onUnlockFx)
+            Item("Preview", "Closes settings and plays one at random.") {
+                FilledTonalButton(onClick = actions.onPreviewUnlockFx) { Text("Play") }
+            }
+
+            Label(nm("Combat mode (games)", "Game mode"))
+            Toggle(
+                "Game mode",
+                "When a game opens in landscape (CODM included), the launcher removes its edge strips and overlays, " +
+                    "frees its icons and closes its home screen in the background, so the game gets the phone to itself. " +
+                    "Everything comes back when you return to portrait. Needs the edge bar service running.",
+                state.gameMode,
+                actions.onGameMode,
+            )
 
             Label(nm("Radioport (music)", "Music card"))
             Item(

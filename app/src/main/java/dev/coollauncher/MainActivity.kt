@@ -69,6 +69,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
@@ -127,6 +128,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         HighRefresh.apply(this)
         setContent { LauncherApp(vm) }
+        // Game mode: if a game starts while the launcher is in the background, close its screen
+        // so its UI, images and timers don't compete with the game. Home rebuilds it.
+        lifecycleScope.launch {
+            dev.coollauncher.edge.GameMode.active.collect { on ->
+                if (on && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) finish()
+            }
+        }
     }
 
     override fun onResume() {
@@ -183,6 +191,10 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val isDefaultHome by vm.isDefaultHome.collectAsStateWithLifecycle()
     val swipeLeftApp by vm.swipeLeftApp.collectAsStateWithLifecycle()
     val googleApp by vm.googleApp.collectAsStateWithLifecycle()
+    val swipeLeftBottomApp by vm.swipeLeftBottomApp.collectAsStateWithLifecycle()
+    val swipeRightBottomApp by vm.swipeRightBottomApp.collectAsStateWithLifecycle()
+    val unlockFx by vm.prefs.unlockFx.collectAsStateWithLifecycle()
+    val gameMode by vm.prefs.gameMode.collectAsStateWithLifecycle()
     val shizuku by vm.shizuku.collectAsStateWithLifecycle()
     val edgeService by vm.edgeService.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
@@ -204,6 +216,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
     var moving by remember { mutableStateOf<AppInfo?>(null) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var pickingSwipeLeft by remember { mutableStateOf(false) }
+    // Which lower-half swipe is being chosen: "left" or "right".
+    var pickingBottom by remember { mutableStateOf<String?>(null) }
     var permissionsOpen by remember { mutableStateOf(false) }
     var bootKey by remember { mutableIntStateOf(0) }
     val ledger = remember { LongPressLedger() }
@@ -299,10 +313,14 @@ private fun LauncherApp(vm: LauncherViewModel) {
             }
 
             fun openSide(forward: Boolean) {
-                val target = if (forward) googleApp else swipeLeftApp
+                // A swipe that starts on the lower half can open its own app.
+                val bottomApp = if (sideAnchorY > heightPx / 2f) (if (forward) swipeRightBottomApp else swipeLeftBottomApp) else null
+                val target = bottomApp ?: if (forward) googleApp else swipeLeftApp
                 scope.launch {
                     side.animateTo(sign(side.value) * 1.6f, tween(260))
-                    if (forward) {
+                    if (bottomApp != null) {
+                        launch(bottomApp, null)
+                    } else if (forward) {
                         val intent = context.packageManager.getLaunchIntentForPackage(LauncherViewModel.GOOGLE_APP)
                         if (intent == null || !SystemActions.start(context, intent)) {
                             SystemActions.start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")))
@@ -562,8 +580,9 @@ private fun LauncherApp(vm: LauncherViewModel) {
             // ---- Edge reveals for sideways swipes. ----
             for (fromLeft in listOf(true, false)) {
                 val prog = if (fromLeft) side.value.coerceAtLeast(0f) else (-side.value).coerceAtLeast(0f)
-                val name = if (fromLeft) "Google" else swipeLeftApp?.label ?: "Stage Z-Tune"
-                val ic = if (fromLeft) googleApp?.native else swipeLeftApp?.native
+                val bottomApp = if (sideAnchorY > heightPx / 2f) (if (fromLeft) swipeRightBottomApp else swipeLeftBottomApp) else null
+                val name = bottomApp?.label ?: if (fromLeft) "Google" else swipeLeftApp?.label ?: "Stage Z-Tune"
+                val ic = bottomApp?.native ?: if (fromLeft) googleApp?.native else swipeLeftApp?.native
                 val fb = if (fromLeft) Icons.Rounded.DynamicFeed else Icons.Rounded.RocketLaunch
                 if (look == Look.Neon) NeonSwipeReveal(prog, fromLeft, sideAnchorY, name, ic, fb)
                 else SwipeReveal(prog, fromLeft, sideAnchorY, name, ic, fb)
@@ -630,6 +649,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     shizuku, Updater.currentVersion, update,
                     look = look, accent = accent, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
                     weatherPlace = dev.coollauncher.system.Place.decode(weatherPlace)?.name.orEmpty(),
+                    swipeLeftBottomApp = swipeLeftBottomApp, swipeRightBottomApp = swipeRightBottomApp,
+                    unlockFx = unlockFx, gameMode = gameMode,
                     purgeKeepCount = purgeKeep.size, purgeForceCount = purgeForce.size,
                     edgeLog = remember(settingsOpen, edgeLogTick) { dev.coollauncher.edge.EdgeLog.read(context) },
                     missingPermissions = remember(settingsOpen, isDefaultHome, shizuku) {
@@ -648,11 +669,27 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onDrawerMode = vm.prefs::setDrawerMode,
                     onShowHidden = { hiddenOpen = true },
                     onPickSwipeLeft = { pickingSwipeLeft = true },
+                    onPickSwipeBottom = { which -> pickingBottom = which },
+                    onResetSwipeBottom = { which ->
+                        if (which == "left") vm.prefs.setSwipeLeftBottomPackage(null) else vm.prefs.setSwipeRightBottomPackage(null)
+                    },
                     onEdgeEnabled = { on ->
                         vm.prefs.setEdgeBarEnabled(on)
                         if (on) dev.coollauncher.system.Permissions.startEdgeBar(context)
-                        else dev.coollauncher.edge.EdgeBarService.stop(context)
+                        else if (!dev.coollauncher.edge.EdgeBarService.wanted(context)) dev.coollauncher.edge.EdgeBarService.stop(context)
                     },
+                    onUnlockFx = { fx ->
+                        vm.prefs.setUnlockFx(fx)
+                        if (fx != dev.coollauncher.data.UnlockFx.Off) dev.coollauncher.system.Permissions.startEdgeBar(context)
+                        else if (!dev.coollauncher.edge.EdgeBarService.wanted(context)) dev.coollauncher.edge.EdgeBarService.stop(context)
+                    },
+                    onPreviewUnlockFx = {
+                        if (android.provider.Settings.canDrawOverlays(context)) {
+                            settingsOpen = false
+                            dev.coollauncher.edge.EdgeBarService.previewUnlockFx(context)
+                        } else dev.coollauncher.system.Permissions.openOverlay(context)
+                    },
+                    onGameMode = vm.prefs::setGameMode,
                     onEdgeHandle = vm.prefs::setEdgeHandle,
                     onEnableEdge = { dev.coollauncher.system.Permissions.startEdgeBar(context) },
                     onShizuku = {
@@ -741,6 +778,17 @@ private fun LauncherApp(vm: LauncherViewModel) {
         }
         renaming?.let { name ->
             RenameGroupDialog(name, onRename = { vm.renameGroup(name, it) }, onDismiss = { renaming = null })
+        }
+        pickingBottom?.let { which ->
+            AppPickerDialog(
+                title = if (which == "left") "Swipe left on the lower half opens" else "Swipe right on the lower half opens",
+                apps = visibleApps,
+                onPick = {
+                    if (which == "left") vm.prefs.setSwipeLeftBottomPackage(it.packageName)
+                    else vm.prefs.setSwipeRightBottomPackage(it.packageName)
+                },
+                onDismiss = { pickingBottom = null },
+            )
         }
         if (pickingSwipeLeft) {
             AppPickerDialog(

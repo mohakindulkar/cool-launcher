@@ -10,6 +10,13 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
   <img src="screenshots/drawer_neon.png" width="180" alt="Neon drawer">
 </p>
 
+## What's new in 0.6
+
+- **New app icon**: a chamfered yellow frame around a glitched, colour-split C.
+- **Unlock animation**: each unlock plays one of two at random. *Braindance boot* splits into red, green and blue layers, scanlines roll, BD SYNC climbs to 100% and it snaps into focus. *Cyberpsychosis spike* brings tearing, scrambled warnings, red hazard frames on a heartbeat, then it stabilises. Set it to Off, Subtle or Full in settings, and use Preview to play one now. It never blocks touches.
+- **Game mode**: when a game (CODM included) opens in landscape, the launcher removes all its overlay windows, drops its caches and closes its home screen in the background. Everything comes back in portrait.
+- **Split side swipes**: sideways swipes on the lower half of the home screen can open two other apps. Until you pick them, they do the same as the upper half.
+
 ## What's new in 0.5
 
 - **Edge bar no longer uses an accessibility service.** It's now a "display over other apps"

@@ -69,6 +69,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             ?: apps.firstOrNull { "ztune" in it.packageName.lowercase().replace(".", "").replace("_", "") }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** Lower-half swipes; null means "same as the upper half". */
+    val swipeLeftBottomApp: StateFlow<AppInfo?> = combine(_apps, prefs.swipeLeftBottomPackage) { apps, pkg ->
+        pkg?.let { p -> apps.firstOrNull { it.packageName == p } }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val swipeRightBottomApp: StateFlow<AppInfo?> = combine(_apps, prefs.swipeRightBottomPackage) { apps, pkg ->
+        pkg?.let { p -> apps.firstOrNull { it.packageName == p } }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     val googleApp: StateFlow<AppInfo?> = combine(_apps, prefs.hiddenPackages) { apps, _ ->
         apps.firstOrNull { it.packageName == GOOGLE_APP }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -118,7 +127,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val granted = dev.coollauncher.system.Permissions.edgeOverlayGranted(app)
         _edgeService.value = granted
-        if (granted && prefs.edgeBarEnabled.value && !EdgeBarService.connected) EdgeBarService.start(app)
+        if (granted && EdgeBarService.wanted(app) && !EdgeBarService.connected) EdgeBarService.start(app)
     }
 
     private fun scheduleReload(immediate: Boolean = false) {

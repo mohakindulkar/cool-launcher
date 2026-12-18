@@ -1,11 +1,12 @@
 {
-  "versionCode": 27,
-  "versionName": "0.5.5",
-  "sizeBytes": 3529885,
-  "notes": "Restart button in settings, plus the 0.5.4 fixes",
+  "versionCode": 28,
+  "versionName": "0.6.0",
+  "sizeBytes": 3547589,
+  "notes": "Cyberpunk icon, unlock animations, game mode, split side swipes",
   "changes": [
-    "Settings: Restart Cool Launcher (Reboot cyberdeck in Neon) restarts the launcher and edge bar fresh",
-    "Back works without the colour-change trick: the edge bar re-claims the screen edge by itself",
-    "Neon: the home screen no longer shrinks behind the drawer, so no soft corners show"
+    "New cyberpunk app icon",
+    "Unlock animation: Braindance boot or Cyberpsychosis spike at random (Off/Subtle/Full, Preview)",
+    "Game mode: removes overlays and frees the launcher while a game runs in landscape",
+    "Lower-half side swipes can open two other apps"
   ]
 }

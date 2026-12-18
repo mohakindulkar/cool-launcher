@@ -12,8 +12,7 @@ class EdgeBootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_LOCKED_BOOT_COMPLETED -> {
-                val prefs = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
-                if (prefs.getBoolean("edge_bar_enabled", true) && Settings.canDrawOverlays(context)) {
+                if (EdgeBarService.wanted(context) && Settings.canDrawOverlays(context)) {
                     EdgeBarService.start(context)
                 }
             }

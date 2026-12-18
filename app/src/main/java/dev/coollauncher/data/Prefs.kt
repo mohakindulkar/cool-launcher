@@ -22,6 +22,9 @@ enum class NeonClock(val label: String) { Hud("HUD"), Ring("Ring"), Stack("Stack
 
 enum class EdgeHandle(val label: String) { Visible("Visible"), Subtle("Subtle"), Hidden("Hidden") }
 
+/** How hard the unlock animation hits. Off skips it entirely. */
+enum class UnlockFx(val label: String) { Off("Off"), Subtle("Subtle"), Full("Full") }
+
 /** Small, synchronous settings store. Every value is exposed as a StateFlow for Compose. */
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
@@ -144,6 +147,18 @@ class Prefs(context: Context) {
     val swipeLeftPackage = leftApp.state
     fun setSwipeLeftPackage(v: String?) = leftApp.set(v)
 
+    /**
+     * Sideways swipes that start on the lower half of the screen. null = do the same as a swipe
+     * on the upper half (Google feed for right, the swipe-left app for left).
+     */
+    private val leftBottom = Pref(sp.getString("swipe_left_bottom_pkg", null)) { putString("swipe_left_bottom_pkg", it) }
+    val swipeLeftBottomPackage = leftBottom.state
+    fun setSwipeLeftBottomPackage(v: String?) = leftBottom.set(v)
+
+    private val rightBottom = Pref(sp.getString("swipe_right_bottom_pkg", null)) { putString("swipe_right_bottom_pkg", it) }
+    val swipeRightBottomPackage = rightBottom.state
+    fun setSwipeRightBottomPackage(v: String?) = rightBottom.set(v)
+
     private val edge = boolPref("edge_bar_enabled", true)
     val edgeBarEnabled = edge.state
     fun setEdgeBarEnabled(v: Boolean) = edge.set(v)
@@ -155,6 +170,14 @@ class Prefs(context: Context) {
     private val edgeHandlePref = enumPref("edge_handle", EdgeHandle.entries, EdgeHandle.Subtle)
     val edgeHandle = edgeHandlePref.state
     fun setEdgeHandle(v: EdgeHandle) = edgeHandlePref.set(v)
+
+    private val unlockFxPref = enumPref("unlock_fx", UnlockFx.entries, UnlockFx.Full)
+    val unlockFx = unlockFxPref.state
+    fun setUnlockFx(v: UnlockFx) = unlockFxPref.set(v)
+
+    private val gameModePref = boolPref("game_mode", true)
+    val gameMode = gameModePref.state
+    fun setGameMode(v: Boolean) = gameModePref.set(v)
 
     /** null until the first run seeds sensible defaults. */
     private val favs = Pref(

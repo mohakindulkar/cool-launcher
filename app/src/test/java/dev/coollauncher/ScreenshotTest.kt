@@ -12,6 +12,15 @@ import android.graphics.Typeface
 import android.os.Process
 import android.os.SystemClock
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -362,6 +371,57 @@ class ScreenshotTest {
     @Test fun neonLockSnap() = lock(0.3f, "neon_lock_snap")
     @Test fun neonLockExpand() = lock(0.7f, "neon_lock_expand")
 
+    @Test fun appIcon() {
+        compose.setContent {
+            androidx.compose.foundation.layout.Row(
+                Modifier.background(Color(0xFF2A2A2A)).padding(24.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(24.dp),
+            ) {
+                for (shape in listOf(CircleShape, RoundedCornerShape(30.dp))) {
+                    Box(Modifier.size(160.dp).clip(shape)) {
+                        // A launcher shows the middle 72 of the icon's 108 units, so scale up 1.5x.
+                        Box(Modifier.size(160.dp).scale(1.5f)) {
+                            Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.fillMaxSize())
+                            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize())
+                        }
+                    }
+                }
+                Box(Modifier.size(160.dp).clip(CircleShape).background(Color(0xFF3A3F2A))) {
+                    Box(Modifier.size(160.dp).scale(1.5f)) {
+                        Image(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.fillMaxSize(),
+                            colorFilter = ColorFilter.tint(Color(0xFFDDE6B0)))
+                    }
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("../screenshots/app_icon.png")
+    }
+
+    private fun unlockFx(kind: dev.coollauncher.ui.neon.UnlockFxKind, t: Float, name: String) {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            NeonTheme(Accent.Auto) {
+                Wallpaper {
+                    Box(Modifier.fillMaxSize()) {
+                        NeonHome(
+                            face = NeonClock.Hud, onFace = {}, music = MusicState.Idle, bars = AudioBars(28),
+                            musicCallbacks = MusicCallbacks({}, {}, {}, {}, {}, {}, {}),
+                            favorites = emptyList(), mono = false,
+                            onLaunch = { _, _ -> }, onRemoveFavorite = {}, onAppInfo = {}, onOpenDrawer = {},
+                            bootKey = 0, animateTelemetry = false,
+                        )
+                        dev.coollauncher.ui.neon.UnlockFxFrame(kind, t, 1f)
+                    }
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("../screenshots/$name.png")
+    }
+    @Test fun unlockBraindanceSplit() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Braindance, 0.3f, "unlock_braindance_split")
+    @Test fun unlockBraindanceSnap() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Braindance, 0.66f, "unlock_braindance_snap")
+    @Test fun unlockPsychosisSpike() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Cyberpsychosis, 0.4f, "unlock_psychosis_spike")
+    @Test fun unlockPsychosisStable() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Cyberpsychosis, 0.78f, "unlock_psychosis_stable")
+
     @Test fun neonTear() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -383,3 +443,4 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("../screenshots/neon_tear.png")
     }
 }
+
