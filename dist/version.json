@@ -1,10 +1,9 @@
 {
-  "versionCode": 29,
-  "versionName": "0.6.1",
-  "sizeBytes": 3563969,
-  "notes": "Double tap to sleep with a power-off animation; unlock animation no longer lags",
+  "versionCode": 30,
+  "versionName": "0.6.2",
+  "sizeBytes": 3563973,
+  "notes": "Unlock animation no longer gets stuck after calls",
   "changes": [
-    "Double tap empty home space: jack-out animation, then the screen turns off (Shizuku)",
-    "Unlock animation is armed while the screen is off, so it shows the instant you unlock"
+    "Fix: the unlock animation could stay frozen on screen after a call (screen off at your ear)"
   ]
 }

@@ -216,6 +216,7 @@ class EdgeBarService : Service() {
             },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        getSystemService(android.hardware.display.DisplayManager::class.java)?.registerDisplayListener(displayListener, main)
         started = true
         screenLocked = keyguardLocked()
         refreshHandle()
@@ -380,6 +381,7 @@ class EdgeBarService : Service() {
 
     private var fxView: ComposeView? = null
     private var lastFxAt = 0L
+    private var offDuringCall = false
     /** Set once the armed animation should start moving. */
     private var fxRunning = androidx.compose.runtime.mutableStateOf(false)
 
@@ -398,7 +400,8 @@ class EdgeBarService : Service() {
      */
     private fun armFx() {
         val level = UnlockFx.entries.getOrElse(prefs.getInt("unlock_fx", UnlockFx.Full.ordinal)) { UnlockFx.Full }
-        if (level == UnlockFx.Off || gameActive) return
+        offDuringCall = inCall()
+        if (level == UnlockFx.Off || gameActive || offDuringCall) return
         val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         if (landscape) return
         showFx(level, running = false)
@@ -413,6 +416,8 @@ class EdgeBarService : Service() {
         val level = UnlockFx.entries.getOrElse(prefs.getInt("unlock_fx", UnlockFx.Full.ordinal)) { UnlockFx.Full }
         // Already armed behind the lock screen: just start it.
         if (fxView != null && !fxRunning.value) { startFx(fxView!!); return }
+        // The screen went off during a call (phone at your ear): coming back isn't an unlock.
+        if (!preview && offDuringCall) { offDuringCall = false; return }
         if (level == UnlockFx.Off && !preview) return
         val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         if (!preview && (gameActive || landscape)) return
@@ -420,6 +425,51 @@ class EdgeBarService : Service() {
         if (!preview && now - lastFxAt < 4000) return
         if (fxView != null) return
         showFx(level, running = true)
+    }
+
+    /**
+     * True during a phone or VoIP call. Holding the phone to your ear turns the screen off
+     * without locking it, so there's no unlock to wait for; don't set the animation up then.
+     */
+    private fun inCall(): Boolean {
+        val mode = getSystemService(android.media.AudioManager::class.java)?.mode ?: return false
+        return mode == android.media.AudioManager.MODE_IN_CALL ||
+            mode == android.media.AudioManager.MODE_IN_COMMUNICATION ||
+            mode == android.media.AudioManager.MODE_RINGTONE ||
+            mode == android.media.AudioManager.MODE_CALL_SCREENING
+    }
+
+    /**
+     * Watches the display itself, which also reports screen-on and screen-off events that
+     * vivo doesn't broadcast (the proximity sensor during calls). Whenever the screen comes on
+     * with an animation waiting, make sure something will start it or take it away, so it can
+     * never sit frozen on screen.
+     */
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != android.view.Display.DEFAULT_DISPLAY) return
+            val on = getSystemService(android.hardware.display.DisplayManager::class.java)
+                ?.getDisplay(displayId)?.state == android.view.Display.STATE_ON
+            if (!on || fxView == null || fxRunning.value) return
+            if (keyguardLocked()) {
+                screenLocked = true
+                main.removeCallbacks(unlockWatch)
+                main.post(unlockWatch)
+            }
+            main.removeCallbacks(fxStuckCheck)
+            main.postDelayed(fxStuckCheck, 1200)
+        }
+    }
+
+    /** Screen on, nothing locked, animation still waiting: a call or an odd wake-up. Drop it. */
+    private val fxStuckCheck = Runnable {
+        val interactive = getSystemService(android.os.PowerManager::class.java)?.isInteractive == true
+        if (fxView != null && !fxRunning.value && interactive && !keyguardLocked()) {
+            EdgeLog.add(this, "Unlock animation dropped (screen on without a lock)")
+            removeFx()
+        }
     }
 
     private fun startFx(view: ComposeView) {
@@ -478,6 +528,7 @@ class EdgeBarService : Service() {
             leftView?.let { runCatching { wm.removeView(it) } }
             panelView?.let { runCatching { wm.removeView(it) } }
             removeFx()
+            runCatching { getSystemService(android.hardware.display.DisplayManager::class.java)?.unregisterDisplayListener(displayListener) }
             if (gameActive) GameMode.set(false, null)
             owner.stop()
         }
