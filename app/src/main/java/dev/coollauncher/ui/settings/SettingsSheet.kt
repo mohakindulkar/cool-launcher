@@ -106,6 +106,7 @@ class SettingsActions(
     val onPickPlace: () -> Unit = {},
     val onPurgeRules: () -> Unit = {},
     val onTestBack: () -> Unit = {},
+    val onRestart: () -> Unit = {},
 )
 
 @Composable
@@ -264,6 +265,10 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
 
             Label(nm("Patches (updates)", "Updates"))
             UpdateSection(state.version, state.update, actions)
+            Item(
+                nm("Reboot cyberdeck", "Restart Cool Launcher"),
+                "Closes the launcher and the edge bar and starts them fresh. Try this first if something stops working.",
+            ) { FilledTonalButton(onClick = actions.onRestart) { Text("Restart") } }
         }
     }
 }

@@ -1,10 +1,11 @@
 {
-  "versionCode": 26,
-  "versionName": "0.5.4",
+  "versionCode": 27,
+  "versionName": "0.5.5",
   "sizeBytes": 3529885,
-  "notes": "Back works without the colour-change trick, cleaner drawer opening",
+  "notes": "Restart button in settings, plus the 0.5.4 fixes",
   "changes": [
-    "The edge bar re-sends its claim on the screen edge after start, unlock, rotation and when you return home, so Back works without toggling a setting",
-    "Neon: the home screen no longer shrinks behind the drawer, so no soft corners show; a dark tint covers the edges instead"
+    "Settings: Restart Cool Launcher (Reboot cyberdeck in Neon) restarts the launcher and edge bar fresh",
+    "Back works without the colour-change trick: the edge bar re-claims the screen edge by itself",
+    "Neon: the home screen no longer shrinks behind the drawer, so no soft corners show"
   ]
 }

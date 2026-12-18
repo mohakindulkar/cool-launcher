@@ -16,6 +16,29 @@ import dev.coollauncher.media.MediaListenerService
 
 object SystemActions {
 
+    /**
+     * Restarts the launcher from scratch: stops the edge bar, asks Android to open the home
+     * screen again in a new task, then ends this process. Android brings the home app straight
+     * back, and the edge bar starts again when the home screen shows.
+     */
+    fun restartLauncher(context: Context) {
+        dev.coollauncher.edge.EdgeBarService.stop(context)
+        val home = Intent(context, dev.coollauncher.MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        val pending = android.app.PendingIntent.getActivity(
+            context, 7, home,
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_CANCEL_CURRENT,
+        )
+        runCatching {
+            context.getSystemService(android.app.AlarmManager::class.java)
+                .set(android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 400, pending)
+        }
+        runCatching { context.startActivity(home) }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }, 250)
+    }
+
     /** Pulls down the notification shade. Hidden API, so it can fail on some builds. */
     @SuppressLint("WrongConstant")
     fun expandNotifications(context: Context) {

@@ -685,6 +685,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onGlyphIcons = vm.prefs::setGlyphIcons,
                     onPickPlace = { placeOpen = true },
                     onPurgeRules = { purgeRulesOpen = true },
+                    onRestart = { SystemActions.restartLauncher(context) },
                     onTestBack = {
                         android.widget.Toast.makeText(context, "Pressing Back in 3 seconds…", android.widget.Toast.LENGTH_SHORT).show()
                         scope.launch {
