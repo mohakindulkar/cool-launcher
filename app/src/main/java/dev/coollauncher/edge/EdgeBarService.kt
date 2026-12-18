@@ -93,6 +93,9 @@ class EdgeBarService : Service() {
         @Volatile var connected = false
         /** The launcher sets this from its own onResume/onPause, so the bar knows when you're home. */
         @Volatile var homeInFront = false
+            set(v) { field = v; if (v) instance?.let { s -> s.main.post { s.onLauncherResumed() } } }
+
+        @Volatile private var instance: EdgeBarService? = null
 
         private const val CHANNEL = "edge_bar"
         private const val NOTE_ID = 42
@@ -135,10 +138,38 @@ class EdgeBarService : Service() {
             screenLocked = when (i.action) {
                 Intent.ACTION_SCREEN_OFF -> true
                 Intent.ACTION_USER_PRESENT -> false
-                else -> getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+                else -> keyguardLocked()
             }
             refreshHandle()
+            if (screenLocked && i.action == Intent.ACTION_SCREEN_ON) main.post(unlockWatch)
         }
+    }
+
+    private fun keyguardLocked() = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+
+    /**
+     * vivo doesn't always send "user present" after an unlock, which left the strips hidden
+     * until the launcher was restarted. While the screen is on and we think it's locked, look at
+     * the keyguard every half second and bring the strips back as soon as it's gone.
+     */
+    private val unlockWatch: Runnable = object : Runnable {
+        override fun run() {
+            if (!screenLocked) return
+            val interactive = getSystemService(android.os.PowerManager::class.java)?.isInteractive == true
+            if (!interactive) return // screen went off again; SCREEN_ON restarts the watch
+            if (!keyguardLocked()) {
+                screenLocked = false
+                EdgeLog.add(this@EdgeBarService, "Unlocked: strips back")
+                refreshHandle()
+            } else {
+                main.postDelayed(this, 500)
+            }
+        }
+    }
+
+    /** Called by the launcher when it comes to the front: if it's showing, the phone is unlocked. */
+    fun onLauncherResumed() {
+        if (screenLocked && !keyguardLocked()) { screenLocked = false; refreshHandle() }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -164,6 +195,10 @@ class EdgeBarService : Service() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         started = true
+        screenLocked = keyguardLocked()
+        refreshHandle()
+        instance = this
+        EdgeLog.add(this, "Edge bar started")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -236,6 +271,8 @@ class EdgeBarService : Service() {
 
     override fun onDestroy() {
         connected = false
+        instance = null
+        EdgeLog.add(this, "Edge bar stopped")
         if (started) {
             runCatching { prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
             runCatching { unregisterReceiver(screenReceiver) }
@@ -363,12 +400,23 @@ class EdgeBarService : Service() {
     private val keys = Executors.newSingleThreadExecutor()
 
     private fun key(code: Int) = keys.execute {
+        val name = when (code) { 4 -> "Back"; 3 -> "Home"; 187 -> "Recents"; else -> "Key $code" }
+        if (ShizukuTasks.state(this) != ShizukuState.Ready) {
+            EdgeLog.add(this, "$name: Shizuku not connected")
+            main.post { android.widget.Toast.makeText(this, "Edge bar: $name needs Shizuku running", android.widget.Toast.LENGTH_SHORT).show() }
+            return@execute
+        }
         val ok = ShizukuTasks.pressKey(code)
+        val err = ShizukuTasks.lastInputError
+        EdgeLog.add(this, if (ok) "$name key sent" else "$name key FAILED: ${err ?: "unknown"}")
         prefs.edit().apply {
-            if (ok) remove("input_error")
-            else putString("input_error", ShizukuTasks.lastInputError ?: "Shizuku didn't run the key press")
+            if (ok) remove("input_error") else putString("input_error", err ?: "Shizuku didn't run the key press")
         }.apply()
+        if (!ok) main.post { android.widget.Toast.makeText(this, "Edge bar: $name failed. Settings → Edge bar shows why.", android.widget.Toast.LENGTH_SHORT).show() }
     }
+
+    /** Called by the strip so the log shows whether vivo took the swipe away. */
+    fun logGesture(line: String) = EdgeLog.add(this, line)
 
     private fun goHome() {
         if (ShizukuTasks.state(this) == ShizukuState.Ready) key(3) // KEYCODE_HOME
@@ -526,6 +574,20 @@ class EdgeBarService : Service() {
             systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, width, height))
         }
 
+        // Android caps how much of an edge a window may claim from the back gesture (~200dp),
+        // except for windows that ask for the navigation bar to be hidden with swipe-to-reveal,
+        // the way full-screen games do. Asking that here lifts the cap for the strip. The strip
+        // never takes focus, so the request doesn't actually hide anything on screen.
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            runCatching {
+                windowInsetsController?.let {
+                    it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    it.hide(android.view.WindowInsets.Type.navigationBars())
+                }
+            }
+        }
+
         override fun onDraw(canvas: Canvas) {
             if (alphaLevel <= 0f) return
             paint.alpha = (alphaLevel * 255).toInt()
@@ -606,8 +668,12 @@ class EdgeBarService : Service() {
                     when (axis) {
                         1 -> service.commitSwitch()
                         // Back fires past the arm point, or on a quick inward flick.
-                        2 -> service.endBack(commit = pulled(e) > service.dp(BACK_ARM_DP) ||
-                            (pulled(e) > service.dp(20f) && vx > service.dp(500f)))
+                        2 -> {
+                            val commit = pulled(e) > service.dp(BACK_ARM_DP) ||
+                                (pulled(e) > service.dp(20f) && vx > service.dp(500f))
+                            if (!commit) service.logGesture("Back swipe too short (${(pulled(e) / service.dp(1f)).toInt()}dp)")
+                            service.endBack(commit)
+                        }
                     }
                     axis = 0
                     velocity?.recycle(); velocity = null
@@ -615,7 +681,11 @@ class EdgeBarService : Service() {
                 MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(hold)
                     if (axis == 1) service.cancelSwitch()
-                    if (axis == 2) service.endBack(commit = false)
+                    // The system took the touch away mid-swipe: its own back gesture won.
+                    if (axis == 2) {
+                        service.logGesture("Back swipe taken by the system at ${(pulled(e) / service.dp(1f)).toInt()}dp")
+                        service.endBack(commit = false)
+                    }
                     axis = 0
                     velocity?.recycle(); velocity = null
                 }

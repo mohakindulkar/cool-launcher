@@ -73,6 +73,7 @@ data class SettingsState(
     val weatherPlace: String = "",
     val purgeKeepCount: Int = 0,
     val purgeForceCount: Int = 0,
+    val edgeLog: List<String> = emptyList(),
 )
 
 class SettingsActions(
@@ -104,6 +105,7 @@ class SettingsActions(
     val onGlyphIcons: (Boolean) -> Unit = {},
     val onPickPlace: () -> Unit = {},
     val onPurgeRules: () -> Unit = {},
+    val onTestBack: () -> Unit = {},
 )
 
 @Composable
@@ -213,7 +215,7 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
                 actions.onEdgeBackLeft,
             )
             Item(
-                "Accessibility service",
+                "Display over other apps",
                 if (state.edgeService) "On. Draws over other apps and uses Shizuku for back, home and recents — no accessibility service, so payment apps won't block you."
                 else "Allow \"display over other apps\" so the strip can show. Back, home and recents then need Shizuku.",
             ) { if (!state.edgeService) FilledTonalButton(onClick = actions.onEnableEdge) { Text("Turn on") } }
@@ -233,6 +235,14 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
                     ShizukuState.NotInstalled -> "Get it"
                 }
                 if (label != null) FilledTonalButton(onClick = actions.onShizuku) { Text(label) }
+            }
+            Item(
+                "Test Back",
+                "Presses Back through Shizuku 3 seconds after you tap. If this sheet closes by itself, " +
+                    "pressing Back works and any problem is the swipe; if it stays open, the key press is failing.",
+            ) { FilledTonalButton(onClick = actions.onTestBack) { Text("Test") } }
+            if (state.edgeLog.isNotEmpty()) {
+                Hint("Edge bar log (newest first):\n" + state.edgeLog.joinToString("\n"))
             }
             Text("Handle", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 8.dp))
             Choice(EdgeHandle.entries, state.edgeHandle, { it.label }, actions.onEdgeHandle)

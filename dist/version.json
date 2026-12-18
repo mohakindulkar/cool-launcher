@@ -1,13 +1,12 @@
 {
-  "versionCode": 24,
-  "versionName": "0.5.2",
+  "versionCode": 25,
+  "versionName": "0.5.3",
   "sizeBytes": 3529885,
-  "notes": "Back gesture fixed, no more frozen menus, status bar back with icons hidden",
+  "notes": "Edge strips no longer vanish after locking, plus a Back test and log",
   "changes": [
-    "Back, Home and Recents are now pressed through a direct Shizuku system call instead of a shell command, so they're instant and can't hang",
-    "The switcher overlay only exists while you swipe, so menus in the Google app and others respond to taps again",
-    "Shizuku connections reconnect after Shizuku restarts, and shell commands time out, so the switcher stops dying after a while",
-    "Status bar stays on screen (no layout jumps); on the Neon home its icons are hidden",
-    "Permissions shows the error if a Back press ever fails"
+    "Fixed: strips stayed hidden after the screen locked once, because vivo doesn't always announce the unlock; the bar now checks the lock itself",
+    "Settings → Edge bar: Test Back button and a log of what the bar did, to find why Back fails",
+    "A toast says why if a Back press fails",
+    "Tries to claim the whole edge from the system back gesture"
   ]
 }

@@ -241,6 +241,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val purgeForce by vm.prefs.purgeForce.collectAsStateWithLifecycle()
     var placeOpen by remember { mutableStateOf(false) }
     var purgeRulesOpen by remember { mutableStateOf(false) }
+    var edgeLogTick by remember { mutableStateOf(0) }
     val permissionCallbacks = PermissionCallbacks(
         onSetDefaultHome = { homeRoleLauncher.launch(SystemActions.homeRoleIntent(context)) },
         onRequestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
@@ -621,6 +622,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     look = look, accent = accent, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
                     weatherPlace = dev.coollauncher.system.Place.decode(weatherPlace)?.name.orEmpty(),
                     purgeKeepCount = purgeKeep.size, purgeForceCount = purgeForce.size,
+                    edgeLog = remember(settingsOpen, edgeLogTick) { dev.coollauncher.edge.EdgeLog.read(context) },
                     missingPermissions = remember(settingsOpen, isDefaultHome, shizuku) {
                         permissionItems(context, isDefaultHome, shizuku, permissionCallbacks).count { !it.granted && it.need != Need.Optional }
                     },
@@ -674,6 +676,17 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onGlyphIcons = vm.prefs::setGlyphIcons,
                     onPickPlace = { placeOpen = true },
                     onPurgeRules = { purgeRulesOpen = true },
+                    onTestBack = {
+                        android.widget.Toast.makeText(context, "Pressing Back in 3 seconds…", android.widget.Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            delay(3000)
+                            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ShizukuTasks.pressKey(4) }
+                            dev.coollauncher.edge.EdgeLog.add(context,
+                                if (ok) "Test Back: key sent" else "Test Back FAILED: ${ShizukuTasks.lastInputError ?: "Shizuku not connected"}")
+                            edgeLogTick++
+                            if (!ok) android.widget.Toast.makeText(context, "Back failed: ${ShizukuTasks.lastInputError ?: "Shizuku not connected"}", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    },
                     onPermissions = { settingsOpen = false; permissionsOpen = true },
                 ),
                 onDismiss = { settingsOpen = false },
