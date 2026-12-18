@@ -1,12 +1,10 @@
 {
-  "versionCode": 25,
-  "versionName": "0.5.3",
+  "versionCode": 26,
+  "versionName": "0.5.4",
   "sizeBytes": 3529885,
-  "notes": "Edge strips no longer vanish after locking, plus a Back test and log",
+  "notes": "Back works without the colour-change trick, cleaner drawer opening",
   "changes": [
-    "Fixed: strips stayed hidden after the screen locked once, because vivo doesn't always announce the unlock; the bar now checks the lock itself",
-    "Settings → Edge bar: Test Back button and a log of what the bar did, to find why Back fails",
-    "A toast says why if a Back press fails",
-    "Tries to claim the whole edge from the system back gesture"
+    "The edge bar re-sends its claim on the screen edge after start, unlock, rotation and when you return home, so Back works without toggling a setting",
+    "Neon: the home screen no longer shrinks behind the drawer, so no soft corners show; a dark tint covers the edges instead"
   ]
 }

@@ -161,6 +161,7 @@ class EdgeBarService : Service() {
                 screenLocked = false
                 EdgeLog.add(this@EdgeBarService, "Unlocked: strips back")
                 refreshHandle()
+                reclaimSoon()
             } else {
                 main.postDelayed(this, 500)
             }
@@ -170,6 +171,7 @@ class EdgeBarService : Service() {
     /** Called by the launcher when it comes to the front: if it's showing, the phone is unlocked. */
     fun onLauncherResumed() {
         if (screenLocked && !keyguardLocked()) { screenLocked = false; refreshHandle() }
+        reclaimSoon()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -199,6 +201,8 @@ class EdgeBarService : Service() {
         refreshHandle()
         instance = this
         EdgeLog.add(this, "Edge bar started")
+        main.postDelayed(reclaim, 3000)
+        main.postDelayed(reclaim, 8000)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -245,7 +249,7 @@ class EdgeBarService : Service() {
             prefs.edit().putInt("gesture_limit_value", limit).apply()
             if (limit >= 1000) {
                 gestureLimitRaised = true
-                main.post { handleView?.requestLayout(); leftView?.requestLayout() }
+                main.post { reclaimSoon() }
             }
         }
     }
@@ -267,6 +271,7 @@ class EdgeBarService : Service() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         refreshHandle()
+        reclaimSoon()
     }
 
     override fun onDestroy() {
@@ -373,6 +378,33 @@ class EdgeBarService : Service() {
     private fun hidePanelSoon() {
         main.removeCallbacks(hidePanel)
         main.postDelayed(hidePanel, 650)
+    }
+
+    /**
+     * Sends the strips' claim on the screen edge to Android again. Android only takes the claim
+     * when it changes, so a claim made before the full-edge limit was raised stayed capped until
+     * something re-laid out the strips (which is why changing the colour fixed Back). Clearing
+     * and re-setting it forces a fresh one; the strip windows are also re-applied.
+     */
+    private fun reclaimEdges() {
+        for ((view, params) in listOf(handleView to handleParams, leftView to leftParams)) {
+            if (view == null || params == null) continue
+            view.systemGestureExclusionRects = emptyList()
+            runCatching { wm.updateViewLayout(view, params) }
+            view.post {
+                view.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, view.width, view.height))
+                view.requestNavHidden()
+            }
+        }
+    }
+
+    private val reclaim = Runnable { reclaimEdges() }
+
+    /** Re-claims now and once more a little later (the limit raise may still be in flight). */
+    private fun reclaimSoon() {
+        main.removeCallbacks(reclaim)
+        main.post(reclaim)
+        main.postDelayed(reclaim, 2500)
     }
 
     private fun refreshHandle() {
@@ -580,6 +612,10 @@ class EdgeBarService : Service() {
         // never takes focus, so the request doesn't actually hide anything on screen.
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
+            requestNavHidden()
+        }
+
+        fun requestNavHidden() {
             runCatching {
                 windowInsetsController?.let {
                     it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE

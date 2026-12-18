@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -459,14 +460,16 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val sc = 1f - 0.08f * d - 0.03f * abs(s)
+                        // Neon doesn't shrink the home screen: shrinking showed the wallpaper's edges
+                        // around it as soft, mismatched corners behind the drawer.
+                        val sc = if (look == Look.Neon) 1f - 0.03f * abs(s) else 1f - 0.08f * d - 0.03f * abs(s)
                         scaleX = sc; scaleY = sc
                         alpha = 1f - 0.75f * d
                         translationX = s * widthPx * 0.12f
                         rotationY = -s * 5f
                         cameraDistance = 14f * density.density
                     }
-                    .blur((24f * d).dp)
+                    .blur((24f * d).dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
                     .emptySpaceLongPress(ledger, enabled = !drawerVisible) { settingsOpen = true },
             ) {
                 val musicState = when {
@@ -573,6 +576,12 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 if (drawerOpen && look == Look.Neon) { tearBurst.snapTo(0.8f); tearBurst.animateTo(0f, tween(420)) }
             }
             val neonC = LocalNeon.current
+            // Neon: a full-screen dark tint behind the drawer, edge to edge, so no wallpaper
+            // shows around the blurred home screen while it rises.
+            if (drawerVisible && look == Look.Neon) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = (d * 1.3f).coerceIn(0f, 0.88f) }
+                    .drawBehind { drawRect(neonC.bg) })
+            }
             if (drawerVisible) {
                 AppDrawer(
                     apps = visibleApps,
