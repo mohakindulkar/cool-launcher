@@ -15,10 +15,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -35,7 +33,7 @@ enum class UnlockFxKind { Braindance, Cyberpsychosis }
 
 /** Full-intensity lengths. Subtle plays them shorter and softer. */
 private const val BRAINDANCE_MS = 1500
-private const val PSYCHOSIS_MS = 1650
+private const val PSYCHOSIS_MS = 1500
 
 /** Plays one sequence from start to finish, then calls [onDone] so the overlay can go. */
 @Composable
@@ -170,89 +168,64 @@ private fun DrawScope.corners(r: Rect, len: Float, col: Color, alpha: Float, ble
     drawPath(p, col, alpha = alpha, style = s, blendMode = blend)
 }
 
-private val PSYCHO_LINES = listOf(
-    "NEURAL LOAD CRITICAL", "RELIC MALFUNCTION", "CYBERWARE OVERLOAD // 117%",
-    "SYNAPSE DESYNC", "HUMANITY 12%", "ICE BREACH DETECTED", "REALITY FILTER: FAIL",
-)
 private const val SCRAMBLE = "!<>-_\\/[]{}=+*^?#%01ΞΔ"
 
+/** One heartbeat centred on [at]: a small bump, a sharp up-down spike, a soft recovery. */
+private fun heartbeat(x: Float, at: Float, amp: Float): Float {
+    fun tri(c: Float, w: Float) = (1f - kotlin.math.abs(x - c) / w).coerceAtLeast(0f)
+    return amp * (0.12f * tri(at - 0.045f, 0.018f) - 0.18f * tri(at - 0.017f, 0.009f) + tri(at, 0.013f) -
+        0.42f * tri(at + 0.02f, 0.012f) + 0.2f * tri(at + 0.06f, 0.026f))
+}
+
+/** The whole trace: two violent beats, then two small even ones as things settle. */
+private fun trace(x: Float) = heartbeat(x, 0.17f, 0.85f) + heartbeat(x, 0.34f, 1f) + heartbeat(x, 0.6f, 0.4f) + heartbeat(x, 0.82f, 0.32f)
+
 /**
- * Cyberpsychosis spike. Red hazard frames flicker on a heartbeat, the screen tears into
- * offset colour slices, warnings scramble across it ("NEURAL LOAD CRITICAL",
- * "RELIC MALFUNCTION"), then the noise drains out and it settles on "STABILIZED".
+ * Cyberpsychosis spike, kept as quiet as Braindance: a dark screen with one thing moving.
+ * A heart trace draws itself across the middle, red and jagged at first, while NEURAL LOAD
+ * falls from 117% to 34%. As it settles the colours cool to the accent, and it fades out.
+ * The only glitch is a slight colour split on the text during the first two beats.
  */
 private fun DrawScope.psychosis(t: Float, k: Float, c: NeonColors, m: TextMeasurer) {
     val w = size.width
     val h = size.height
-    val fade = if (t < 0.8f) 1f else 1f - smooth(0.8f, 1f, t)
-    val calm = smooth(0.62f, 0.8f, t) // 0 = full spike, 1 = stabilised
-    drawRect(Color.Black, alpha = (0.55f + 0.35f * k) * fade)
+    val fade = if (t < 0.76f) 1f else 1f - smooth(0.76f, 1f, t)
+    val calm = smooth(0.34f, 0.58f, t) // 0 = spiking, 1 = settled
+    drawRect(Color.Black, alpha = (0.62f + 0.33f * k) * fade)
 
-    // Heartbeat: two double-beats, each flashing the hazard frame and tinting the screen red.
-    val beat = max(max(pulse(t, 0.06f, 0.05f), pulse(t, 0.17f, 0.05f)), max(pulse(t, 0.4f, 0.05f), pulse(t, 0.51f, 0.05f)))
-    if (beat > 0f) drawRect(c.alert, alpha = 0.22f * beat * k * fade)
-    hazardFrame(px(14), c.alert, (0.35f + 0.65f * beat) * (1f - calm) * fade)
-
-    // Tearing: a new set of offset slices every ~45 ms.
-    val tick = (t * 36).toInt()
-    val rnd = Random(tick * 7919 + 13)
-    val slices = ((6 + 10 * k) * (1f - calm)).toInt()
-    repeat(slices) {
-        val sy = rnd.nextFloat() * h
-        val sh = px(4 + rnd.nextFloat() * 40)
-        val dx = (rnd.nextFloat() - 0.5f) * px(60) * k
-        val col = if (rnd.nextBoolean()) c.alert else c.signal
-        drawRect(col, Offset(dx, sy), Size(w, sh), alpha = (0.18f + rnd.nextFloat() * 0.4f) * fade)
-        drawRect(Color.White, Offset(rnd.nextFloat() * w, sy), Size(rnd.nextFloat() * w * 0.3f, px(1.5f)), alpha = 0.5f * fade)
-    }
-
-    // Warnings scattered across the screen, each with a red/cyan split.
-    val count = ((2 + 3 * k) * (1f - calm)).toInt()
-    repeat(count) {
-        val text = PSYCHO_LINES[rnd.nextInt(PSYCHO_LINES.size)]
-        val ty = h * (0.12f + rnd.nextFloat() * 0.76f)
-        val layout = m.measure(text, mono(12f + rnd.nextInt(6)))
-        val tx = rnd.nextFloat() * max(1f, w - layout.size.width)
-        drawText(layout, c.signal, Offset(tx - px(2), ty), alpha = 0.8f * fade)
-        drawText(layout, c.alert, Offset(tx + px(2), ty), alpha = 0.9f * fade)
-    }
-
-    // The headline: scrambled while spiking, resolving to STABILIZED as it calms down.
+    val hot = androidx.compose.ui.graphics.lerp(c.alert, c.accent, calm)
     val cy = h * 0.46f
-    if (calm < 1f) {
-        val head = "NEURAL LOAD CRITICAL"
-        val resolved = (head.length * smooth(0.05f, 0.45f, t)).toInt()
-        val shown = buildString {
-            head.forEachIndexed { i, ch -> append(if (i < resolved || ch == ' ') ch else SCRAMBLE[rnd.nextInt(SCRAMBLE.length)]) }
-        }
-        val jx = (rnd.nextFloat() - 0.5f) * px(10) * (1f - calm)
-        centred(m, shown, display(30f), cy, c.signal, jx - px(3), alpha = (1f - calm) * (1f - calm) * fade)
-        centred(m, shown, display(30f), cy, c.alert, jx + px(3), alpha = (1f - calm) * (1f - calm) * fade)
-        centred(m, "RELIC MALFUNCTION // HOLD STILL", mono(12f), cy + px(40), c.text, alpha = (1f - calm) * (1f - calm) * fade * (if (tick % 3 == 0) 0.3f else 1f))
-    }
-    if (calm > 0f) {
-        centred(m, "STABILIZED", display(34f), cy, c.accent, alpha = calm * fade)
-        centred(m, "COOL.OS // NEURAL LOAD 34%", mono(12f), cy + px(40), c.signal, alpha = calm * fade)
-    }
-}
 
-/** A thick border with diagonal warning stripes, like a hazard tape frame. */
-private fun DrawScope.hazardFrame(thick: Float, col: Color, alpha: Float) {
-    if (alpha <= 0.01f) return
-    val frame = Path().apply {
-        fillType = PathFillType.EvenOdd
-        addRect(Rect(0f, 0f, size.width, size.height))
-        addRect(Rect(thick, thick, size.width - thick, size.height - thick))
-    }
-    clipPath(frame) {
-        drawRect(col, alpha = alpha)
-        val gap = thick * 1.6f
-        var x = -size.height
-        while (x < size.width) {
-            drawLine(Color.Black, Offset(x, size.height), Offset(x + size.height, 0f), strokeWidth = thick * 0.55f, alpha = alpha)
-            x += gap
+    // The trace, drawn left to right with a glowing head.
+    val left = w * 0.1f
+    val span = w * 0.8f
+    val baseY = cy - px(70)
+    val amp = px(58)
+    val head = smooth(0f, 0.7f, t)
+    drawLine(c.line, Offset(left, baseY), Offset(left + span, baseY), strokeWidth = px(1), alpha = 0.7f * fade)
+    val steps = 400
+    val last = (steps * head).toInt()
+    if (last > 0) {
+        val path = Path().apply {
+            moveTo(left, baseY - trace(0f) * amp)
+            for (i in 1..last) { val x = i / steps.toFloat(); lineTo(left + span * x, baseY - trace(x) * amp) }
         }
+        drawPath(path, hot, alpha = 0.16f * fade, style = Stroke(width = px(7)))
+        drawPath(path, hot, alpha = fade, style = Stroke(width = px(2)))
+        val tip = Offset(left + span * head, baseY - trace(head) * amp)
+        val tipA = fade * (1f - smooth(0.66f, 0.76f, t))
+        drawCircle(hot, px(9), tip, alpha = 0.25f * tipA)
+        drawCircle(Color.White, px(2.5f), tip, alpha = tipA)
     }
+
+    // The readout. The split peaks with each of the first two beats and is gone once settled.
+    val load = (117 - 83 * smooth(0.22f, 0.62f, t)).toInt()
+    val split = (heartbeat(head, 0.17f, 1f) + heartbeat(head, 0.34f, 1f)).coerceIn(0f, 1f) * px(5) * k
+    val number = "$load%"
+    if (split > 0.5f) centred(m, number, display(56f), cy + px(18), c.signal, -split, alpha = 0.7f * fade)
+    centred(m, number, display(56f), cy + px(18), hot, split, alpha = fade)
+    centred(m, "NEURAL LOAD", mono(13f), cy + px(66), c.text, alpha = 0.85f * fade)
+    centred(m, "COOL.OS // LINK", mono(10f), h - px(60), c.dim, alpha = fade * 0.9f)
 }
 
 private fun DrawScope.px(v: Float) = v * density

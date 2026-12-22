@@ -420,8 +420,8 @@ class ScreenshotTest {
     }
     @Test fun unlockBraindanceSplit() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Braindance, 0.3f, "unlock_braindance_split")
     @Test fun unlockBraindanceSnap() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Braindance, 0.66f, "unlock_braindance_snap")
-    @Test fun unlockPsychosisSpike() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Cyberpsychosis, 0.4f, "unlock_psychosis_spike")
-    @Test fun unlockPsychosisStable() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Cyberpsychosis, 0.78f, "unlock_psychosis_stable")
+    @Test fun unlockPsychosisSpike() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Cyberpsychosis, 0.27f, "unlock_psychosis_spike")
+    @Test fun unlockPsychosisStable() = unlockFx(dev.coollauncher.ui.neon.UnlockFxKind.Cyberpsychosis, 0.72f, "unlock_psychosis_stable")
 
     private fun powerOff(t: Float, name: String) {
         compose.mainClock.autoAdvance = false

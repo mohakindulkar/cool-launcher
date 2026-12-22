@@ -1,9 +1,9 @@
 {
-  "versionCode": 30,
-  "versionName": "0.6.2",
-  "sizeBytes": 3563973,
-  "notes": "Unlock animation no longer gets stuck after calls",
+  "versionCode": 31,
+  "versionName": "0.6.3",
+  "sizeBytes": 3563969,
+  "notes": "Calmer Cyberpsychosis unlock animation",
   "changes": [
-    "Fix: the unlock animation could stay frozen on screen after a call (screen off at your ear)"
+    "Cyberpsychosis unlock animation redesigned: a heart trace and a falling neural load, no more tearing or flashing"
   ]
 }

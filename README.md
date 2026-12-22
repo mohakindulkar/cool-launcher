@@ -13,7 +13,7 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
 ## What's new in 0.6
 
 - **New app icon**: a chamfered yellow frame around a glitched, colour-split C.
-- **Unlock animation**: each unlock plays one of two at random. *Braindance boot* splits into red, green and blue layers, scanlines roll, BD SYNC climbs to 100% and it snaps into focus. *Cyberpsychosis spike* brings tearing, scrambled warnings, red hazard frames on a heartbeat, then it stabilises. Set it to Off, Subtle or Full in settings, and use Preview to play one now. It never blocks touches.
+- **Unlock animation**: each unlock plays one of two at random. *Braindance boot* splits into red, green and blue layers, scanlines roll, BD SYNC climbs to 100% and it snaps into focus. *Cyberpsychosis spike* draws a red heart trace across a dark screen while neural load drops from 117% to 34%. Set it to Off, Subtle or Full in settings, and use Preview to play one now. It never blocks touches.
 - **Game mode**: when a game (CODM included) opens in landscape, the launcher removes all its overlay windows, drops its caches and closes its home screen in the background. Everything comes back in portrait.
 - **Double tap to sleep** (0.6.1): double tap empty home space and the screen collapses like an old CRT into a line, then a dot, with "JACKING OUT" underneath, then turns off. Needs Shizuku.
 - **Unlock animation without the delay** (0.6.1): the animation is prepared while the screen is off and waits behind the lock screen, so it covers home the moment you unlock.

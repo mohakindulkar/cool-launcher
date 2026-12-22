@@ -277,7 +277,7 @@ fun SettingsSheet(state: SettingsState, actions: SettingsActions, onDismiss: () 
             Hint(
                 "Plays once each time you unlock, over whatever is on screen: either Braindance boot " +
                     "(the picture splits into red, green and blue, scanlines roll, BD SYNC climbs to 100% and it snaps into focus) " +
-                    "or Cyberpsychosis spike (tearing, warnings, red hazard frames on a heartbeat, then it stabilises). " +
+                    "or Cyberpsychosis spike (a red heart trace runs across the screen while neural load drops from 117% to 34%). " +
                     "It never blocks touches. Needs \"display over other apps\". It can't show on the lock screen itself.",
             )
             Choice(dev.coollauncher.data.UnlockFx.entries, state.unlockFx, { it.label }, actions.onUnlockFx)
