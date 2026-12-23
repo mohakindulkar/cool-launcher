@@ -3,6 +3,8 @@ package dev.coollauncher
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -135,6 +137,39 @@ class BackgroundTest {
         assertTrue("could not be waved away", !up("edge bar offline"))
         assertEquals(1, done.size)
         dev.coollauncher.ui.neon.AdMemory.clear()
+    }
+
+    /** In every district: one tap does nothing, two are home's double tap, three are Do Not Disturb, which hides every ad. */
+    @Test fun threeTapsOnTheLandmark() {
+        var quiet by androidx.compose.runtime.mutableStateOf(false)
+        var day by androidx.compose.runtime.mutableStateOf(Fixtures.evening)
+        var doubles = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            NeonTheme(dev.coollauncher.data.Accent.Acid, dev.coollauncher.ui.neon.NeonMode.Nominal) {
+                Fixtures.Home(now = day, edge = dev.coollauncher.ui.neon.EdgeFault.SwitchedOff, quiet = quiet, onLandmark = { quiet = !quiet }, onDoubleTap = { doubles++ })
+            }
+        }
+        fun pass(ms: Long) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
+        fun ad() = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Billboard", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        fun tap(times: Int) {
+            repeat(times) {
+                compose.onNode(androidx.compose.ui.test.hasContentDescription("Tower.", substring = true)).performTouchInput { down(center); advanceEventTime(40); up() }
+                pass(120)
+            }
+            pass(800)
+        }
+        dev.coollauncher.ui.neon.AdMemory.clear()
+        for (hour in 0..3) {
+            day = Fixtures.evening.plusHours(hour.toLong()); pass(600)
+            assertTrue(ad())
+            tap(1); assertTrue(!quiet && doubles == 2 * hour)
+            tap(2); assertTrue(!quiet && doubles == 2 * hour + 1)
+            tap(3); assertTrue("three taps weren't heard in hour $hour", quiet)
+            assertTrue("a hologram stayed", !ad())
+            tap(2); assertTrue(quiet && doubles == 2 * hour + 2)
+            tap(3); assertTrue(!quiet && ad())
+        }
     }
 
     @Test fun aGameClosesTheLauncherAndFreesTheCity() {

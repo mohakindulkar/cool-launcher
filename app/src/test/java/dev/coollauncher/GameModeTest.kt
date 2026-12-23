@@ -137,6 +137,21 @@ class GameModeTest {
         assertEquals(android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
     }
 
+    /** Three taps on the landmark keep it on past morning; three more end it. */
+    @Test fun theTowerTurnsQuietOnAndOff() {
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        val q = dev.coollauncher.system.QuietNight
+        shadowOf(nm).setNotificationPolicyAccessGranted(false)
+        nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALL)
+        assertTrue("turned on without permission", !q.on(ctx) && !q.isOn(ctx))
+        shadowOf(nm).setNotificationPolicyAccessGranted(true)
+        assertTrue(q.on(ctx) && q.isOn(ctx))
+        q.endIfMorning(ctx, System.currentTimeMillis() + 48 * 3_600_000L)
+        assertTrue("ended by itself", q.isOn(ctx))
+        q.off(ctx)
+        assertTrue(!q.isOn(ctx))
+    }
+
     @Test fun sidewaysFollowsTheRules() {
         for ((pkg, key, want) in listOf(Triple("tagged.game", null, true), Triple("tagged.game", GameMode.OFF, false), Triple("untagged.game", null, false), Triple("untagged.game", GameMode.ON, true))) {
             prefs.edit().clear().commit()

@@ -1,12 +1,11 @@
 {
-  "versionCode": 38,
-  "versionName": "0.7.6",
-  "sizeBytes": 3113825,
-  "notes": "Locked Vault, app shortcuts, dots and smarter search",
+  "versionCode": 39,
+  "versionName": "0.7.7",
+  "sizeBytes": 3130205,
+  "notes": "Tap the tower three times for Do Not Disturb",
   "changes": [
-    "The Vault opens with your fingerprint, face or PIN",
-    "Hold an app for its own shortcuts, like a new chat",
-    "A lit corner marks apps with a notification waiting, and their icons show beside the date on home",
-    "Search takes initials, sums, people and the web"
+    "Three taps on the tallest building in any district turn Do Not Disturb on, three more turn it off",
+    "A red crossed-out ring lights up on the tower while it is on",
+    "No holograms during Do Not Disturb, however you turned it on"
   ]
 }

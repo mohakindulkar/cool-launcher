@@ -10,6 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -102,3 +106,34 @@ fun Modifier.emptySpaceDoubleTap(enabled: Boolean, onDoubleTap: () -> Unit): Mod
         }
     }
 }
+
+/**
+ * Three quick taps. Two alone still count as the home screen's double tap, once it's clear that
+ * no third is coming. Taps are consumed, so home doesn't count them as well; swipes and holds pass.
+ */
+@Composable
+fun Modifier.tripleTap(onDouble: () -> Unit, onTriple: () -> Unit): Modifier {
+    val double by rememberUpdatedState(onDouble)
+    val triple by rememberUpdatedState(onTriple)
+    val scope = rememberCoroutineScope()
+    return pointerInput(Unit) {
+        var taps = 0
+        var ending: Job? = null
+        fun end() { ending?.cancel(); taps = 0 }
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            ending?.cancel()
+            while (true) {
+                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                if (c == null || c.isConsumed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop ||
+                    c.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) { end(); return@awaitEachGesture }
+                if (!c.pressed) { c.consume(); break }
+            }
+            if (++taps == 3) { end(); triple(); return@awaitEachGesture }
+            ending = scope.launch { delay(TAP_GAP_MS); val n = taps; taps = 0; if (n == 2) double() }
+        }
+    }
+}
+
+/** A little longer than Android's double tap: three in a row is slower going. */
+private const val TAP_GAP_MS = 420L

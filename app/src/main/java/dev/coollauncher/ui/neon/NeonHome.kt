@@ -84,6 +84,8 @@ import dev.coollauncher.ui.components.waitingDot
 import dev.coollauncher.ui.drawer.rememberAppMenu
 import dev.coollauncher.ui.drawer.AppMenu
 import dev.coollauncher.ui.gestures.LocalLedger
+import dev.coollauncher.ui.gestures.tripleTap
+import androidx.compose.ui.semantics.onClick
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 import kotlin.math.roundToInt
@@ -135,6 +137,12 @@ fun NeonHome(
     edge: EdgeFault? = null,
     /** Version of a waiting update. */
     update: String? = null,
+    /** Do Not Disturb is on: no holograms at all, and the landmark says so. */
+    quiet: Boolean = false,
+    /** Three taps on the landmark, the tallest thing in every district. */
+    onLandmark: () -> Unit = {},
+    /** Two taps on it, which mean the same as anywhere else on home. */
+    onDoubleTap: () -> Unit = {},
     shift: () -> Float = { 0f },
     rise: () -> Float = { 0f },
     /** Rain, traffic and gauge faults run only while this is true. */
@@ -160,6 +168,7 @@ fun NeonHome(
         val h = constraints.maxHeight
         // Where the clock's digits end; the skyline is painted to cover just their feet.
         var crest by remember { mutableIntStateOf(0) }
+        var foot by remember { mutableIntStateOf(0) }
         val phase = skyPhase(now.hour, c.mode)
         val district = districtAt(now)
         val sky = if (style.realWeather) cityWeather(weather?.condition) else cityWeatherAt(now)
@@ -183,6 +192,11 @@ fun NeonHome(
             if (lastScene != null && scene != lastScene && !ramPurging) { power.snapTo(0.18f); power.lightsOn() }
             lastScene = scene
         }
+        var wasQuiet by remember { mutableStateOf(quiet) }
+        LaunchedEffect(quiet) {
+            if (quiet != wasQuiet && !ramPurging) { power.snapTo(0.10f); power.lightsOn() }
+            wasQuiet = quiet
+        }
         val traffic by animateFloatAsState(if (ramPurging) 0f else phone.ramFraction, tween(1400), label = "traffic")
         val slide = Modifier.graphicsLayer { translationX = shift() * size.width * 0.12f; alpha = 1f - 0.75f * rise() }
 
@@ -204,6 +218,7 @@ fun NeonHome(
                 ClockFace(style.face, now, onFace, Modifier.onGloballyPositioned {
                     // Measured inside home, so a slide or the power-off squeeze can't move the skyline.
                     val top = home.value?.localPositionOf(it, Offset.Zero)?.y ?: return@onGloballyPositioned
+                    foot = (top + it.size.height).roundToInt()
                     crest = (top + it.size.height * (1f - style.face.sink)).roundToInt()
                 })
             }
@@ -216,7 +231,7 @@ fun NeonHome(
             adsFor(phone, sky, weather?.tempC, now, district, song, edge, update).partition { it.urgent }
         }
         var skipped by remember(ads) { mutableIntStateOf(0) }
-        val ad = if (!cityOn || !style.ads) null else readout ?: ads.first.firstOrNull { !AdMemory.isQuiet(it.tap) } ?: ads.second[(glitchTick(now) + skipped).mod(ads.second.size)]
+        val ad = if (!cityOn || !style.ads || quiet) null else readout ?: ads.first.firstOrNull { !AdMemory.isQuiet(it.tap) } ?: ads.second[(glitchTick(now) + skipped).mod(ads.second.size)]
         val adScope = rememberCoroutineScope()
         var adJob by remember { mutableStateOf<Job?>(null) }
         val shownSky by rememberUpdatedState(art?.spec?.weather)
@@ -247,7 +262,24 @@ fun NeonHome(
         }
         val tear = remember { Animatable(0f) }
         LaunchedEffect(ad) { if (ad != null && alive) { tear.snapTo(1f); tear.animateTo(0f, tween(420)) } }
-        if (cityOn) CityFront(art, c, { traffic }, phone.charging, { power.value }, shift, rise, time, holo = holo.takeIf { at != Rect.Zero }, holoAt = at, glitch = { tear.value }, flow = { if (inlineCity) 1f else clock.flow.floatValue }, crest = spec?.crest ?: 0)
+        if (cityOn) CityFront(art, c, { traffic }, phone.charging, { power.value }, shift, rise, time, holo = holo.takeIf { at != Rect.Zero }, holoAt = at, glitch = { tear.value }, flow = { if (inlineCity) 1f else clock.flow.floatValue }, crest = spec?.crest ?: 0, quiet = quiet)
+        // The landmark, from the clock's feet to the street. Under the hologram, which overlaps it a little.
+        if (cityOn && art != null && foot > 0) {
+            val left = art.column.center.x - w * 0.105f
+            // From the sign, where that hangs higher than the clock's feet.
+            val top = minOf(foot, (art.column.top - with(density) { 24.dp.toPx() } - w * 0.045f).toInt())
+            val bottom = h * 0.70f
+            if (bottom > top) Box(
+                Modifier
+                    .offset { IntOffset(left.roundToInt(), top) }
+                    .size(with(density) { (w * 0.21f).toDp() }, with(density) { (bottom - top).toDp() })
+                    .tripleTap(onDoubleTap, onLandmark)
+                    .semantics {
+                        contentDescription = if (quiet) "Tower. Do Not Disturb is on. Tap three times to turn it off" else "Tower. Tap three times for Do Not Disturb"
+                        onClick(if (quiet) "Turn Do Not Disturb off" else "Turn Do Not Disturb on") { onLandmark(); true }
+                    },
+            )
+        }
         if (ad != null && at != Rect.Zero) Box(
             Modifier
                 .offset { IntOffset(at.left.roundToInt(), at.top.roundToInt()) }

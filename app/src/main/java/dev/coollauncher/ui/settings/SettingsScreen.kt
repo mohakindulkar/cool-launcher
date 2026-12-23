@@ -245,10 +245,10 @@ private fun LookTab(state: SettingsState, actions: SettingsActions) {
     Label("Backdrop")
     Choice(Backdrop.entries, state.backdrop, { it.label }, actions.onBackdrop)
     if (state.backdrop == Backdrop.City) {
-        Hint("The view moves to another of its four districts every hour. Your phone runs it: battery lights the windows and the landmark's column, and memory in use is the traffic.")
+        Hint("The view moves to another of its four districts every hour. Your phone runs it: battery lights the windows and the landmark's column, and memory in use is the traffic. Tap that landmark, the tallest building, three times for Do Not Disturb, and three times again to end it.")
         Toggle("Real weather", "The sky matches the weather outside. Off, the city makes its own and changes it every 15 minutes: rain, storms, smog, snow, and cherry blossom in Lantern Row.", state.realWeather, actions.onRealWeather)
         Toggle("City motion", motionText(state.phone), state.cityMotion, actions.onCityMotion)
-        Toggle("Targeted ads", "A hologram that reads your phone and sells you the problem. The ones with an ✕ do something when you tap them: forecast, air quality, screen time, unused apps, alarms, a full memory. Tap the rest for the next one. Needs the room the Skyline clock leaves.", state.ads, actions.onAds)
+        Toggle("Targeted ads", "A hologram that reads your phone and sells you the problem. The ones with an ✕ do something when you tap them: forecast, air quality, screen time, unused apps, alarms, a full memory. Tap the rest for the next one. Needs the room the Skyline clock leaves, and hides during Do Not Disturb.", state.ads, actions.onAds)
         if (state.ads) Item("Food app", state.foodApp.ifBlank { "What EAT SOMETHING opens. Not chosen yet." }) { Act(if (state.foodApp.isBlank()) "Choose" else "Change", onClick = actions.onFoodApp) }
     } else {
         Item("Wallpaper", "Pick a picture for behind the clock.") { Act("Choose", onClick = actions.onWallpaper) }

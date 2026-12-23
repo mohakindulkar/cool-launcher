@@ -112,6 +112,9 @@ object Fixtures {
         ownWeather: Boolean = false,
         edge: dev.coollauncher.ui.neon.EdgeFault? = null,
         waiting: List<AppInfo> = emptyList(),
+        quiet: Boolean = false,
+        onLandmark: () -> Unit = {},
+        onDoubleTap: () -> Unit = {},
         onNotifications: () -> Unit = {},
         onAd: suspend (dev.coollauncher.ui.neon.Ad) -> dev.coollauncher.ui.neon.Ad? = { null },
     ) = NeonHome(
@@ -119,7 +122,7 @@ object Fixtures {
         musicCallbacks = MusicCallbacks({}, {}, {}, {}, {}, {}, {}),
         favorites = homeApps, onLaunch = { _, _ -> }, onRemoveFavorite = {}, onAppInfo = {},
         bootKey = 0, phone = phone, weather = weather, hasPlace = weather != null, ramPurging = purging,
-        shift = { shift }, alive = alive, inlineCity = true, now = now, edge = edge, onAd = onAd, waiting = waiting, onNotifications = onNotifications,
+        shift = { shift }, alive = alive, inlineCity = true, now = now, edge = edge, onAd = onAd, waiting = waiting, onNotifications = onNotifications, quiet = quiet, onLandmark = onLandmark, onDoubleTap = onDoubleTap,
     )
 }
 

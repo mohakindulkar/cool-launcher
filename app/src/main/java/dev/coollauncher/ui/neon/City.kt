@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import dev.coollauncher.R
@@ -792,6 +793,8 @@ fun CityFront(
     flow: () -> Float = { 1f },
     /** Where the clock ends now. An older, taller skyline is cut here until the new one is painted. */
     crest: Int = 0,
+    /** Do Not Disturb: the landmark wears the crossed-out ring in red. */
+    quiet: Boolean = false,
 ) {
     if (art == null) return
     val lines = remember { FloatArray(4 * 170) }
@@ -815,6 +818,7 @@ fun CityFront(
             val y = col.bottom - col.height * k
             drawRect(Color.White.copy(alpha = 0.75f * (1f - k * 0.6f) * colors.bloom), Offset(col.left + sx * 0.045f, y - ry * 0.07f), Size(col.width, 7.dp.toPx()))
         }
+        if (quiet) drawQuiet(art, colors, sx * 0.045f, -ry * 0.07f, pw)
         val t = time.floatValue
         drawTraffic(t, traffic(), art, colors, sx * 0.055f, -ry * 0.08f)
         if (holo != null) drawHolo(holo, holoAt.translate(sx * 0.06f, -ry * 0.10f), colors, t, glitch(), pw, holoCache)
@@ -828,6 +832,21 @@ fun CityFront(
             CityWeather.Snow -> drawSnow(t, lines, paint, colors, fl)
             else -> Unit
         }
+    }
+}
+
+/** Nullcorp's mark, lit red over the landmark's light column. It means what it says: nothing gets in. */
+private fun DrawScope.drawQuiet(art: CityArt, c: NeonColors, dx: Float, dy: Float, power: Float) {
+    val at = Offset(art.column.center.x + dx, art.column.top - 24.dp.toPx() + dy)
+    val r = size.width * 0.0268f
+    val red = c.alert
+    val a = 0.25f + 0.75f * power
+    drawCircle(Brush.radialGradient(listOf(red.copy(alpha = 0.55f * a), red.copy(alpha = 0f)), at, r * 3.4f), r * 3.4f, at)
+    // A dark plate, so it reads on any building and covers the mark painted on Nullcorp's own.
+    drawCircle(Color(0xFF12060A), r * 1.62f, at)
+    for ((col, wide) in listOf(red.copy(alpha = 0.45f * a) to 6.dp.toPx(), lerp(red, Color.White, 0.25f).copy(alpha = a) to 3.dp.toPx())) {
+        drawCircle(col, r, at, style = Stroke(wide))
+        drawLine(col, at + Offset(-r * 1.05f, r * 1.05f), at + Offset(r * 1.05f, -r * 1.05f), wide)
     }
 }
 

@@ -43,6 +43,15 @@ class DistrictScreenshotTest {
     @Test fun docksSnow() = shootOwn("city_docks_snow", District.Docks, 21, CityWeather.Snow)
     @Test fun stacksSnow() = shootOwn("city_stacks_snow", District.Stacks, 14, CityWeather.Snow)
 
+    /** Do Not Disturb: the red mark on each landmark, and no hologram. */
+    private fun quiet(d: District, hour: Int, face: NeonClock = NeonClock.Hud) = compose.shoot("quiet_${d.name.lowercase()}") {
+        Fixtures.Home(HomeStyle(face, realWeather = true), MusicState.Idle, now = at(d, hour), weather = WeatherNow("Clear", 24, 0L, "Downtown"), phone = Fixtures.phone.copy(battery = 78), quiet = true)
+    }
+    @Test fun quietCore() = quiet(District.Core, 15)
+    @Test fun quietDocks() = quiet(District.Docks, 21)
+    @Test fun quietStacks() = quiet(District.Stacks, 22, NeonClock.Stack)
+    @Test fun quietLantern() = quiet(District.Lantern, 19)
+
     /** The city's own weather, at whichever quarter it comes round. */
     private fun shootOwn(name: String, d: District, hour: Int, sky: CityWeather) = compose.shoot(name) {
         val hourOf = at(d, hour)

@@ -276,6 +276,16 @@ private fun LauncherApp(vm: LauncherViewModel) {
         if (!dots || !mediaAccess) dev.coollauncher.media.Waiting.clear()
         onPauseOrDispose { dev.coollauncher.media.Waiting.watch(false) }
     }
+    // Do Not Disturb, however it was turned on. Listened to only while home is in front.
+    var quiet by remember { mutableStateOf(dev.coollauncher.system.QuietNight.isOn(context)) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        quiet = dev.coollauncher.system.QuietNight.isOn(context)
+        val ear = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: Intent) { quiet = dev.coollauncher.system.QuietNight.isOn(c) }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(context, ear, android.content.IntentFilter(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+        onPauseOrDispose { runCatching { context.unregisterReceiver(ear) } }
+    }
     val openVault: () -> Unit = { if (vaultLock) dev.coollauncher.system.VaultLock.ask(context, "Unlock to see your hidden apps") { hiddenOpen = true } else hiddenOpen = true }
     // Whoever picks the phone up next has to unlock it again.
     androidx.lifecycle.compose.LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (vaultLock) hiddenOpen = false }
@@ -550,8 +560,9 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         unused = found
                     }
                     AdTap.Sleep -> if (dev.coollauncher.system.QuietNight.start(context)) {
-                        if (shizuku != ShizukuState.Ready) return Ad("DO NOT DISTURB", "On until you unlock after 6 AM.", "静寂", 4, brand = ad.brand)
-                        sleepNow()
+                        // Holograms are off from here on, so a toast has to say it.
+                        Toast.makeText(context, "Do Not Disturb until you unlock after 6 AM", Toast.LENGTH_SHORT).show()
+                        if (shizuku == ShizukuState.Ready) sleepNow()
                     }
                     AdTap.Alarms -> SystemActions.openAlarms(context)
                     AdTap.Food -> (visibleApps + hiddenApps).firstOrNull { it.packageName == foodApp }?.let { launch(it, null) } ?: run { foodOpen = true }
@@ -629,6 +640,26 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onPickPlace = { placeOpen = true },
                     ramPurging = ramPurging,
                     onAd = { deliver(it) },
+                    quiet = quiet,
+                    onDoubleTap = { if (doubleTapSleep) sleepNow() },
+                    onLandmark = {
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        fun say(t: String) = Toast.makeText(context, t, Toast.LENGTH_SHORT).show()
+                        val night = dev.coollauncher.system.QuietNight
+                        if (!quiet) say(if (night.on(context)) "Do Not Disturb on" else "Allow Do Not Disturb for Cool Launcher, then tap the tower again")
+                        else scope.launch {
+                            night.off(context)
+                            delay(500)
+                            // Started by you in Android, not here: only the system may end that one.
+                            if (night.isOn(context) && shizuku == ShizukuState.Ready) {
+                                withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { ShizukuTasks.shell("cmd", "notification", "set_dnd", "off") } }
+                                delay(500)
+                            }
+                            quiet = night.isOn(context)
+                            if (!quiet) say("Do Not Disturb off")
+                            else { say("This one was turned on in Android. Turn it off here"); SystemActions.expandNotifications(context) }
+                        }
+                    },
                     edge = edgeFault, update = waitingUpdate?.version,
                     waiting = remember(waitingIds, visibleApps) { visibleApps.filter { it.id in waitingIds }.distinctBy { it.id } },
                     onNotifications = { SystemActions.expandNotifications(context) },

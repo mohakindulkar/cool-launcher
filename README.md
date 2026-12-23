@@ -10,6 +10,12 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="screenshots/drawer_groups.png" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
+## What's new in 0.7.7
+
+- **Tap the tower three times for Do Not Disturb.** Works on the tallest building of every district.
+  The city blinks and a red crossed-out ring lights up on it. Three more taps end it.
+- **Quiet means quiet.** No holograms while Do Not Disturb is on, however you turned it on.
+
 ## What's new in 0.7.6
 
 - **The Vault locks.** Hidden apps open with your fingerprint, face or PIN. It locks again when you
