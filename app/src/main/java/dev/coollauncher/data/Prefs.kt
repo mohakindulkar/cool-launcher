@@ -77,6 +77,10 @@ class Prefs(context: Context) {
     private val adsPref = boolPref("city_ads", true)
     val ads = adsPref.state
     fun setAds(v: Boolean) = adsPref.set(v)
+    /** The city shows the weather outside. Off, it makes its own, new every 15 minutes. */
+    private val realWeatherPref = boolPref("city_real_weather", false)
+    val realWeather = realWeatherPref.state
+    fun setRealWeather(v: Boolean) = realWeatherPref.set(v)
     fun setCityMotion(v: Boolean) = cityMotionPref.set(v)
 
 

@@ -198,6 +198,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val backdrop by vm.prefs.backdrop.collectAsStateWithLifecycle()
     val ads by vm.prefs.ads.collectAsStateWithLifecycle()
     val cityMotion by vm.prefs.cityMotion.collectAsStateWithLifecycle()
+    val realWeather by vm.prefs.realWeather.collectAsStateWithLifecycle()
     val neonClock by vm.prefs.neonClock.collectAsStateWithLifecycle()
     val monoIcons by vm.prefs.monochromeIcons.collectAsStateWithLifecycle()
     val permIntroShown by vm.prefs.permissionsIntroShown.collectAsStateWithLifecycle()
@@ -524,7 +525,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     )
                 }
                 NeonHome(
-                    style = HomeStyle(neonClock, backdrop, showSigns = quickhacks, mono = monoIcons, ads = ads),
+                    style = HomeStyle(neonClock, backdrop, showSigns = quickhacks, mono = monoIcons, ads = ads, realWeather = realWeather),
                     onFace = vm.prefs::setNeonClock,
                     music = musicState,
                     bars = vm.bars,
@@ -640,7 +641,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     hideNav, mediaAccess, mic, isDefaultHome,
                     drawerMode, hiddenApps.size, swipeApps, edgeEnabled, edgeService, edgeHandle,
                     shizuku, Updater.currentVersion, update,
-                    accent = accent, backdrop = backdrop, cityMotion = cityMotion, ads = ads, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
+                    accent = accent, backdrop = backdrop, cityMotion = cityMotion, ads = ads, realWeather = realWeather, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
                     weatherPlace = dev.coollauncher.system.Place.decode(weatherPlace)?.name.orEmpty(),
                     unlockFx = unlockFx, gameMode = gameMode, doubleTapSleep = doubleTapSleep,
                     purgeKeepCount = purgeKeep.size, purgeForceCount = purgeForce.size,
@@ -702,6 +703,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onBackdrop = vm.prefs::setBackdrop,
                     onCityMotion = vm.prefs::setCityMotion,
                     onAds = vm.prefs::setAds,
+                    onRealWeather = vm.prefs::setRealWeather,
                     onAccent = vm.prefs::setAccent,
                     onNeonClock = vm.prefs::setNeonClock,
                     onMonoIcons = vm.prefs::setMonochromeIcons,

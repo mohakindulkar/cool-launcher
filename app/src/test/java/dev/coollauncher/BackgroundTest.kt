@@ -16,6 +16,7 @@ import dev.coollauncher.ui.neon.City
 import dev.coollauncher.ui.neon.CityArt
 import dev.coollauncher.ui.neon.CitySpec
 import dev.coollauncher.ui.neon.CityWeather
+import dev.coollauncher.ui.neon.District
 import dev.coollauncher.ui.neon.LocalNeon
 import dev.coollauncher.ui.neon.NeonColors
 import dev.coollauncher.ui.neon.NeonTheme
@@ -78,18 +79,20 @@ class BackgroundTest {
         }
     }
 
-    /** A budget, so the city can't quietly grow: a 1080 x 2400 phone. */
-    @Test fun cityFitsItsMemoryBudget() {
-        val art = city()
-        val mb = listOf(art.back, art.mid, art.near).map { it.asAndroidBitmap().allocationByteCount / 1048576f }
-        assertTrue("city takes ${mb.sum()} MB", mb.sum() < 16f)
+    /** A budget, so the city can't quietly grow: a 1080 x 2400 phone, and every district the same. */
+    @Test fun everyDistrictFitsTheMemoryBudget() {
+        for (d in District.entries) {
+            val art = city(d)
+            val mb = listOf(art.back, art.mid, art.near).sumOf { it.asAndroidBitmap().allocationByteCount / 1048576.0 }
+            assertTrue("$d takes $mb MB", mb < 16)
+        }
     }
 
-    private fun city(): CityArt {
+    private fun city(d: District = District.Core): CityArt {
         lateinit var c: NeonColors
         if (!painted) { compose.setContent { NeonTheme(dev.coollauncher.data.Accent.Acid, dev.coollauncher.ui.neon.NeonMode.Nominal) { colors = LocalNeon.current } }; compose.waitForIdle(); painted = true }
         c = colors!!
-        return City.paint(ApplicationProvider.getApplicationContext(), CitySpec(1080, 2400, 930, 3f, 60, SkyPhase.Night, CityWeather.Rain, c))
+        return City.paint(ApplicationProvider.getApplicationContext(), CitySpec(1080, 2400, 930, 3f, 60, SkyPhase.Night, CityWeather.Rain, c, d))
     }
     private var painted = false
     private var colors: NeonColors? = null

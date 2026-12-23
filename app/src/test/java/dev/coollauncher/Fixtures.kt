@@ -109,7 +109,7 @@ object Fixtures {
         purging: Boolean = false,
         shift: Float = 0f,
     ) = NeonHome(
-        style = style, onFace = {}, music = music, bars = AudioBars(28),
+        style = style.copy(realWeather = true), onFace = {}, music = music, bars = AudioBars(28),
         musicCallbacks = MusicCallbacks({}, {}, {}, {}, {}, {}, {}),
         favorites = homeApps, onLaunch = { _, _ -> }, onRemoveFavorite = {}, onAppInfo = {},
         bootKey = 0, phone = phone, weather = weather, hasPlace = weather != null, ramPurging = purging,

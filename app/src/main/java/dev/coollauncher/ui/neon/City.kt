@@ -94,9 +94,9 @@ fun cityWeather(condition: String?): CityWeather = when (condition) {
     else -> CityWeather.Clear
 }
 
-private class Sky(val top: Color, val mid: Color, val low: Color, val disc: Color, val discY: Float, val ink: Color, val bright: Float)
+internal class Sky(val top: Color, val mid: Color, val low: Color, val disc: Color, val discY: Float, val ink: Color, val bright: Float)
 
-private fun skyOf(p: SkyPhase) = when (p) {
+internal fun skyOf(p: SkyPhase) = when (p) {
     SkyPhase.Dawn -> Sky(Color(0xFF04061A), Color(0xFF2A2468), Color(0xFFE8567E), Color(0xFFFFC9A8), 0.50f, Color(0xFF04040C), 0.95f)
     // Daylight here is acid smog.
     SkyPhase.Day -> Sky(Color(0xFF03110E), Color(0xFF1B4A3C), Color(0xFFC2B63C), Color(0xFFF1F7A0), 0.485f, Color(0xFF030A09), 0.9f)
@@ -118,6 +118,7 @@ data class CitySpec(
     val phase: SkyPhase,
     val weather: CityWeather,
     val colors: NeonColors,
+    val district: District = District.Core,
 )
 
 class CityArt(
@@ -179,27 +180,27 @@ fun rememberCityTime(running: Boolean, wake: Any?): FloatState {
 
 // ---------------------------------------------------------------- painting
 
-private class Painter(private val context: Context, private val s: CitySpec) {
-    private val sky = skyOf(s.phase)
-    private val c = s.colors
-    private val d = s.density
-    private val w = s.width.toFloat()
-    private val h = s.height.toFloat()
-    private val bleed = w * BLEED
-    private val full = w + bleed * 2
-    private val dull = when (s.weather) {
+internal class Painter(private val context: Context, val s: CitySpec) {
+    val sky = skyOf(s.phase)
+    val c = s.colors
+    val d = s.density
+    val w = s.width.toFloat()
+    val h = s.height.toFloat()
+    val bleed = w * BLEED
+    val full = w + bleed * 2
+    val dull = when (s.weather) {
         CityWeather.Clear -> 0f
         CityWeather.Cloud, CityWeather.Snow -> 0.35f
         CityWeather.Rain -> 0.5f
         CityWeather.Fog, CityWeather.Storm -> 0.62f
     }
-    private fun weathered(col: Color) = lerp(col, lerp(sky.mid, Color(0xFF26323F), 0.6f), dull)
-    private val low = weathered(sky.low)
-    private val power = s.battery / 100f
-    private val latin: Typeface? = runCatching { ResourcesCompat.getFont(context, R.font.tektur) }.getOrNull()
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    fun weathered(col: Color) = lerp(col, lerp(sky.mid, Color(0xFF26323F), 0.6f), dull)
+    val low = weathered(sky.low)
+    val power = s.battery / 100f
+    val latin: Typeface? = runCatching { ResourcesCompat.getFont(context, R.font.tektur) }.getOrNull()
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private val windowTones: IntArray = run {
+    val windowTones: IntArray = run {
         val b = sky.bright
         fun t(col: Color) = lerp(sky.ink, col, b).toArgb()
         when (s.phase) {
@@ -245,7 +246,8 @@ private class Painter(private val context: Context, private val s: CitySpec) {
         g.drawRect(-bleed, 0f, w + bleed, h, dither)
 
         // Sun or moon, sitting in its own haze. Bad weather leaves only the glow.
-        val dx = w * 0.70f
+        val place = s.district.ordinal
+        val dx = w * listOf(0.70f, 0.30f, 0.60f, 0.52f)[place]
         val dy = h * sky.discY
         val r = w * 0.21f
         dither.shader = RadialGradient(dx, dy, r * 3f, sky.disc.copy(alpha = 0.34f * (1f - dull * 0.7f)).toArgb(), sky.disc.copy(alpha = 0f).toArgb(), Shader.TileMode.CLAMP)
@@ -283,7 +285,7 @@ private class Painter(private val context: Context, private val s: CitySpec) {
         val floor = h
         for (range in 0..1) {
             val col = lerp(low, weathered(sky.mid), if (range == 0) 0.38f else 0.70f)
-            val r2 = Random(5 + range)
+            val r2 = Random(5 + range + place * 10)
             var x = -bleed
             while (x < w + bleed) {
                 val bw = (18 + r2.nextInt(34)) * d
@@ -325,7 +327,7 @@ private class Painter(private val context: Context, private val s: CitySpec) {
     }
 
     /** One tower: a lit face, a darker side, a roof shape and a grid of windows. */
-    private fun tower(g: android.graphics.Canvas, x: Float, bw: Float, top: Float, face: Color, seed: Int, roof: Int, cell: Float, density: Float) {
+    fun tower(g: android.graphics.Canvas, x: Float, bw: Float, top: Float, face: Color, seed: Int, roof: Int, cell: Float, density: Float) {
         val r = Random(seed)
         val side = bw * 0.16f
         val bottom = h
@@ -386,7 +388,7 @@ private class Painter(private val context: Context, private val s: CitySpec) {
         }
     }
 
-    private fun glowDot(g: android.graphics.Canvas, x: Float, y: Float, col: Color, r: Float) {
+    fun glowDot(g: android.graphics.Canvas, x: Float, y: Float, col: Color, r: Float) {
         p.shader = RadialGradient(x, y, r * 5 * d, col.copy(alpha = 0.6f * sky.bright).toArgb(), col.copy(alpha = 0f).toArgb(), Shader.TileMode.CLAMP)
         g.drawCircle(x, y, r * 5 * d, p)
         p.shader = null
@@ -394,7 +396,7 @@ private class Painter(private val context: Context, private val s: CitySpec) {
         g.drawCircle(x, y, r * d, p)
     }
 
-    private fun paintMid(g: android.graphics.Canvas): Rect {
+    fun coreMid(g: android.graphics.Canvas): Rect {
         val face = lerp(sky.ink, weathered(sky.mid), 0.34f)
         val crest = s.crest.toFloat()
         // Placed by hand, as shares of the screen: x, width, how far below the crest, roof.
@@ -412,8 +414,18 @@ private class Painter(private val context: Context, private val s: CitySpec) {
         val tt = crest + 2 * d
         // The one clean building in town: no windows to look in, just fins, a mark and its reserves.
         corpTower(g, tx, tw, tt, lerp(face, sky.ink, 0.45f))
+        val col = battery(g, Rect(tx + tw * 0.42f, tt + 62 * d, tx + tw * 0.60f, minOf(crest + h * 0.30f, h * 0.735f)))
+        glowDot(g, tx + tw * 0.5f, tt - 2 * d, if (s.phase == SkyPhase.Critical) c.accent else c.signal, 2.4f)
+
+        bladeSign(g, w * 0.605f, minOf(crest + h * 0.235f, h * 0.655f), "酒場", c.sign(0), 15f, stacked = true)
+        fadeFeet(g, low)
+        return col
+    }
+
+    /** The charge as a column of lit cells. Every district's landmark carries one. Returns where it is. */
+    fun battery(g: android.graphics.Canvas, col: Rect): Rect {
+        val face = lerp(sky.ink, weathered(sky.mid), 0.34f)
         val fill = if (s.phase == SkyPhase.Critical) c.accent else c.signal
-        val col = Rect(tx + tw * 0.42f, tt + 62 * d, tx + tw * 0.60f, minOf(crest + h * 0.30f, h * 0.735f))
         p.color = lerp(sky.ink, Color.Black, 0.3f).toArgb()
         g.drawRect(col.left - 3 * d, col.top - 3 * d, col.right + 3 * d, col.bottom + 3 * d, p)
         val cells = 20
@@ -431,10 +443,6 @@ private class Painter(private val context: Context, private val s: CitySpec) {
             p.color = if (i < litCells) lerp(sky.ink, fill, 0.45f + 0.55f * sky.bright).toArgb() else lerp(face, fill, 0.10f).toArgb()
             g.drawRect(col.left, y, col.right, y + chh, p)
         }
-        glowDot(g, tx + tw * 0.5f, tt - 2 * d, fill, 2.4f)
-
-        bladeSign(g, w * 0.605f, minOf(crest + h * 0.235f, h * 0.655f), "酒場", c.sign(0), 15f, stacked = true)
-        fadeFeet(g, low)
         return col
     }
 
@@ -479,7 +487,7 @@ private class Painter(private val context: Context, private val s: CitySpec) {
     }
 
     /** A sign hung on a wall: a plate, a tube outline and lit letters. */
-    private fun bladeSign(g: android.graphics.Canvas, x: Float, y: Float, text: String, col: Color, size: Float, stacked: Boolean = false) {
+    fun bladeSign(g: android.graphics.Canvas, x: Float, y: Float, text: String, col: Color, size: Float, stacked: Boolean = false) {
         val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             // Kanji falls back to the phone's own font.
             typeface = latin
@@ -519,7 +527,7 @@ private class Painter(private val context: Context, private val s: CitySpec) {
     }
 
     /** Dissolves the lower part of what's painted so far into [into], keeping the silhouette. */
-    private fun fadeFeet(g: android.graphics.Canvas, into: Color) {
+    fun fadeFeet(g: android.graphics.Canvas, into: Color) {
         val a = when (s.weather) { CityWeather.Fog -> 0.85f; CityWeather.Clear, CityWeather.Cloud -> 0.42f; else -> 0.55f }
         p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
         p.shader = LinearGradient(0f, h * 0.50f, 0f, h * 0.80f, into.copy(alpha = 0f).toArgb(), into.copy(alpha = a).toArgb(), Shader.TileMode.CLAMP)
@@ -529,7 +537,7 @@ private class Painter(private val context: Context, private val s: CitySpec) {
     }
 
     /** The street you stand in: two dark blocks left and right, rooftops between, wires across. */
-    private fun paintNear(g: android.graphics.Canvas) {
+    fun coreNear(g: android.graphics.Canvas) {
         val ink = sky.ink
         val lit = lerp(ink, weathered(sky.mid), 0.10f)
         tower(g, -w * 0.10f, w * 0.265f, h * 0.635f, lit, 201, 0, 11f * d, 0.40f)
@@ -555,6 +563,10 @@ private class Painter(private val context: Context, private val s: CitySpec) {
         bladeSign(g, w * 0.015f, h * 0.665f, "24H", c.sign(9), 17f)
         bladeSign(g, w * 0.035f, h * 0.715f, "薬", c.sign(2), 22f)
         bladeSign(g, w * 0.905f, h * 0.700f, "質屋", c.sign(13), 16f, stacked = true)
+    }
+
+    fun streetShadow(g: android.graphics.Canvas) {
+        val ink = sky.ink
         // Street level falls into shadow (its own lamps excepted), and the ground is cut clean for the reflection.
         p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
         p.shader = LinearGradient(0f, h * 0.70f, 0f, h * GROUND, ink.copy(alpha = 0f).toArgb(), ink.copy(alpha = 0.45f).toArgb(), Shader.TileMode.CLAMP)
@@ -567,13 +579,13 @@ private class Painter(private val context: Context, private val s: CitySpec) {
      * Where everyone else lives: shacks bolted onto shacks, patched in whatever was lying
      * around, with pipes, aircon boxes and market stalls lit from under their awnings.
      */
-    private fun slum(g: android.graphics.Canvas) {
+    fun slum(g: android.graphics.Canvas, floors: Float = 1f) {
         val r = Random(41)
         val ground = h * GROUND
         val scrap = listOf(Color(0xFF3A2430), Color(0xFF1C2E3A), Color(0xFF2E2A1C), Color(0xFF231C3C), Color(0xFF16302C))
         var x = w * 0.15f
         while (x < w * 0.88f) {
-            val stackTop = ground - h * (0.050f + 0.045f * r.nextFloat())
+            val stackTop = ground - h * (0.050f + 0.045f * r.nextFloat()) * floors
             val colW = (34 + r.nextInt(22)) * d
             var y = ground
             while (y > stackTop) {
@@ -672,7 +684,7 @@ private class Painter(private val context: Context, private val s: CitySpec) {
         while (y < near.height - top) {
             val far = y / d
             val from = ground - (y * 0.62f).roundToInt() - step
-            val sway = (sin(far * 0.62f) * (0.6f + far * 0.030f) + sin(far * 0.23f + 1f) * far * 0.035f) * d * (if (rain) 1.5f else 0.8f)
+            val sway = (sin(far * 0.62f) * (0.6f + far * 0.030f) + sin(far * 0.23f + 1f) * far * 0.035f) * d * (if (rain) 1.5f else 0.8f) * (if (s.district == District.Docks) 1.7f else 1f)
             val x = sway.roundToInt()
             dst.set(x, top + y, x + fw, top + y + step)
             src.set(0, from / 2, back.width, from / 2 + (step / 2).coerceAtLeast(1)); g.drawBitmap(back, src, dst, soft)
@@ -794,7 +806,7 @@ fun CityFront(
     }
 }
 
-private fun hash(i: Int): Float {
+internal fun hash(i: Int): Float {
     val x = sin(i * 12.9898f) * 43758.547f
     return x - kotlin.math.floor(x)
 }

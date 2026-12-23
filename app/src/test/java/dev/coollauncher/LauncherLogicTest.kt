@@ -12,6 +12,13 @@ import dev.coollauncher.ui.neon.SkyPhase
 import dev.coollauncher.ui.neon.cityWeather
 import dev.coollauncher.ui.neon.skyPhase
 import dev.coollauncher.data.SwipeSlot
+import dev.coollauncher.system.PhoneState
+import dev.coollauncher.ui.neon.AdTap
+import dev.coollauncher.ui.neon.District
+import dev.coollauncher.ui.neon.adsFor
+import dev.coollauncher.ui.neon.cityWeatherAt
+import dev.coollauncher.ui.neon.districtAt
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,5 +77,25 @@ class LauncherLogicTest {
         p.setSwipePackage(SwipeSlot.RightTop, "c.app")
         p.setSwipePackage(SwipeSlot.LeftTop, null)
         assertEquals(mapOf("RightBottom" to "b.music", "RightTop" to "c.app"), Prefs(ctx).swipePackages.value)
+    }
+
+    /** A new view every hour and new weather every quarter, all year, never the same twice in a row. */
+    @Test fun theCityNeverStandsStill() {
+        var t = LocalDateTime.of(2026, 1, 1, 0, 0)
+        val views = mutableListOf<District>(); val skies = mutableListOf<CityWeather>()
+        while (t.year == 2026) { if (t.minute == 0) views += districtAt(t); skies += cityWeatherAt(t); t = t.plusMinutes(15) }
+        assertTrue(views.zipWithNext().all { (a, b) -> a != b })
+        assertTrue(skies.zipWithNext().all { (a, b) -> a != b })
+        assertTrue(views.chunked(24).all { day -> day.windowed(4).all { it.toSet().size == 4 } })
+        assertTrue(skies.chunked(4).all { it.toSet().size == 4 })
+    }
+
+    /** What's wrong with the phone always comes before the noise, and there's enough noise to go round. */
+    @Test fun adsPutThePhoneFirst() {
+        val now = LocalDateTime.of(2026, 12, 23, 21, 0)
+        val low = adsFor(PhoneState(9, false, 30f, 7_000L, 7_200L), CityWeather.Rain, 24, now)
+        assertEquals(listOf(AdTap.BatterySaver, AdTap.ClearRam), low.take(2).map { it.tap })
+        assertTrue(low.drop(2).all { it.tap == AdTap.Next })
+        for (d in District.entries) assertTrue(adsFor(PhoneState(70, false, 30f, 3_000L, 7_200L), CityWeather.Fog, 24, now, d, "Song").size >= 13)
     }
 }

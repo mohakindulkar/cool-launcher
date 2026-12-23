@@ -98,6 +98,7 @@ data class SettingsState(
     val backdrop: Backdrop = Backdrop.City,
     val cityMotion: Boolean = true,
     val ads: Boolean = true,
+    val realWeather: Boolean = false,
     val monoIcons: Boolean = false,
     val missingPermissions: Int = 0,
     val edgeBackLeft: Boolean = true,
@@ -134,6 +135,7 @@ class SettingsActions(
     val onBackdrop: (Backdrop) -> Unit = {},
     val onCityMotion: (Boolean) -> Unit = {},
     val onAds: (Boolean) -> Unit = {},
+    val onRealWeather: (Boolean) -> Unit = {},
     val onPermissions: () -> Unit = {},
     val onEdgeBackLeft: (Boolean) -> Unit = {},
     val onQuickhacks: (Boolean) -> Unit = {},
@@ -220,7 +222,8 @@ private fun LookTab(state: SettingsState, actions: SettingsActions) {
     Label("Backdrop")
     Choice(Backdrop.entries, state.backdrop, { it.label }, actions.onBackdrop)
     if (state.backdrop == Backdrop.City) {
-        Hint("The city runs on your phone. Battery lights its windows and the tall tower's column, memory in use is the traffic, and your weather falls on it.")
+        Hint("The view moves to another of its four districts every hour. Your phone runs it: battery lights the windows and the landmark's column, and memory in use is the traffic.")
+        Toggle("Real weather", "The sky matches the weather outside. Off, the city makes its own and changes it every 15 minutes.", state.realWeather, actions.onRealWeather)
         Toggle("City motion", "Rain, traffic and storms move. They rest after a minute, and stop when the battery is under 15%, on battery saver, or when the phone is throttling.", state.cityMotion, actions.onCityMotion)
         Toggle("Targeted ads", "A hologram that reads your gauges and sells you the problem. Tap it for the next one; the low battery and full memory ones open battery saver and clear RAM. Needs the room the Skyline clock leaves. Nothing leaves your phone.", state.ads, actions.onAds)
     } else {

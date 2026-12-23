@@ -10,6 +10,20 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="screenshots/drawer_groups.png" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
+## What's new in 0.7.2
+
+The city moves.
+
+- **Four districts.** Every hour the view changes to another part of town: the corporate core, the
+  harbour, the housing stacks or Lantern Row. Each has its own landmark, and each landmark carries
+  your battery as its light column.
+- **Weather every 15 minutes.** Clear, acid rain, storm and smog take turns. Turn on Real weather in
+  Ripperdoc to follow the sky outside instead.
+- **Eight advertisers.** The hologram now has eight companies with their own marks, and lines for the
+  district, the weather, the hour, your battery and the song that's playing.
+- **No extra cost.** One view is in memory at a time, painted off the main thread and only while home
+  is on screen. In game mode none of it exists.
+
 ## What's new in 0.7.1
 
 Six side swipes, and lighter, above all behind games.
@@ -18,7 +32,6 @@ Six side swipes, and lighter, above all behind games.
   in the top, middle or bottom third to open a different app: six in all. Choose them in
   Ripperdoc, Apps. Marks on the edge
   show which third you're in. An empty slot does what the top one does.
-
 - **Quiet in the background.** The clock, gauges, weather and music timers stop the moment you
   leave home, instead of ticking behind other apps.
 - **Game mode lets go of more.** It drops every cached picture, stops listening for display changes

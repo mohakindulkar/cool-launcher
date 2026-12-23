@@ -1,13 +1,12 @@
 {
-  "versionCode": 33,
-  "versionName": "0.7.1",
-  "sizeBytes": 2998333,
-  "notes": "Six side swipes, and lighter behind games",
+  "versionCode": 34,
+  "versionName": "0.7.2",
+  "sizeBytes": 3031105,
+  "notes": "The city moves: four districts and changing weather",
   "changes": [
-    "Three apps on each side: swipe right or left in the top, middle or bottom third of home. Choose them in Ripperdoc, Apps",
-    "Clock, gauge, weather and music timers stop when you leave home",
-    "Game mode frees more memory and ignores the game's refresh rate changes",
-    "App icons use about half the memory, and are prepared before you scroll",
-    "City motion rests on battery saver and when the phone is hot"
+    "The view changes every hour: corporate core, harbour, housing stacks and Lantern Row",
+    "The city's weather changes every 15 minutes, or follows the real weather if you turn that on in Ripperdoc, Look",
+    "The hologram has eight advertisers with their own marks, and many more lines",
+    "Still one view in memory at a time, and none in game mode"
   ]
 }

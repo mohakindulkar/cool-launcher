@@ -34,6 +34,7 @@ import dev.coollauncher.ui.neon.PowerOffFx
 import dev.coollauncher.ui.neon.TargetLock
 import dev.coollauncher.ui.neon.UnlockFxFrame
 import dev.coollauncher.ui.neon.UnlockFxKind
+import dev.coollauncher.ui.neon.drawHolo
 import dev.coollauncher.ui.neon.neonTear
 import dev.coollauncher.ui.neon.powerOffScale
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -123,4 +124,19 @@ class FxScreenshotTest {
         compose.onRoot().captureRoboImage("../screenshots/app_icon.png")
     }
 
+
+    /** One ad per advertiser, side by side. */
+    @Test fun billboards() = compose.shoot("ads") {
+        val c = dev.coollauncher.ui.neon.LocalNeon.current
+        val w = 740f
+        val now = java.time.LocalDateTime.of(2026, 12, 25, 19, 0)
+        val all = dev.coollauncher.ui.neon.CityWeather.entries.flatMap { dev.coollauncher.ui.neon.adsFor(Fixtures.phone.copy(battery = 78), it, 24, now, dev.coollauncher.ui.neon.District.Lantern, "Intervals") }
+        val arts = dev.coollauncher.ui.neon.Brand.entries.map { b -> dev.coollauncher.ui.neon.rememberHolo(all.first { it.brand == b }, w)!! }
+        val caches = arts.map { val l = androidx.compose.ui.graphics.rememberGraphicsLayer(); androidx.compose.runtime.remember(l) { dev.coollauncher.ui.neon.HoloCache(l) } }
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            drawRect(c.bg)
+            var y = 20f
+            arts.forEachIndexed { i, a -> drawHolo(a, Rect(120f, y, 120f + w, y + a.height), c, 0f, 0f, 1f, caches[i]); y += a.height + 22f }
+        }
+    }
 }

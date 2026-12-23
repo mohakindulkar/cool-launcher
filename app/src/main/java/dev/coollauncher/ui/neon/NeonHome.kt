@@ -1,6 +1,7 @@
 package dev.coollauncher.ui.neon
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -82,6 +83,8 @@ data class HomeStyle(
     val mono: Boolean = false,
     /** The hologram billboard and its targeted ads. */
     val ads: Boolean = true,
+    /** The city follows the weather outside instead of making its own every quarter of an hour. */
+    val realWeather: Boolean = false,
 )
 
 /**
@@ -133,15 +136,24 @@ fun NeonHome(
         // Where the clock's digits end; the skyline is painted to cover just their feet.
         var crest by remember { mutableIntStateOf(0) }
         val phase = skyPhase(now.hour, c.mode)
+        val district = districtAt(now)
+        val sky = if (style.realWeather) cityWeather(weather?.condition) else cityWeatherAt(now)
         val cityOn = style.backdrop == Backdrop.City
         val spec = if (!cityOn || crest == 0) null else CitySpec(
             w, h, crest.coerceIn((h * 0.30f).toInt(), (h * 0.56f).toInt()), density.density,
             battery = if (phone.battery < 10) phone.battery else phone.battery / 4 * 4,
-            phase = phase, weather = cityWeather(weather?.condition), colors = c,
+            phase = phase, weather = sky, colors = c, district = district,
         )
         val art = rememberCity(spec, inlineCity)
         val time = rememberCityTime(alive && cityOn && !phone.critical, bootKey)
         val power = rememberPower(bootKey, ramPurging)
+        // A new view or new weather arrives with a power cut, the way everything does here.
+        val scene = art?.spec?.let { it.district to it.weather }
+        var lastScene by remember { mutableStateOf(scene) }
+        LaunchedEffect(scene) {
+            if (lastScene != null && scene != lastScene && !ramPurging) { power.snapTo(0.18f); power.lightsOn() }
+            lastScene = scene
+        }
         val traffic by animateFloatAsState(if (ramPurging) 0f else phone.ramFraction, tween(1400), label = "traffic")
         val slide = Modifier.graphicsLayer { translationX = shift() * size.width * 0.12f; alpha = 1f - 0.75f * rise() }
 
@@ -170,9 +182,9 @@ fun NeonHome(
 
         // The billboard changes with the clock's own glitch, every 20 seconds, so the screen
         // twitches once, not twice. Tapping skips the ad, or fixes what it's selling.
-        val sky = cityWeather(weather?.condition)
-        val ads = remember(phone.battery < 15, phone.hot, phone.charging, phone.battery >= 100, phone.ramFraction > 0.80f, sky, weather?.tempC, now.hour) {
-            adsFor(phone, sky, weather?.tempC, now.hour)
+        val song = (music as? MusicState.Playing)?.now?.takeIf { it.isPlaying }?.title
+        val ads = remember(phone.battery < 15, phone.hot, phone.charging, phone.battery >= 100, phone.ramFraction > 0.80f, sky, weather?.tempC, now.hour, song) {
+            adsFor(phone, sky, weather?.tempC, now, district, song)
         }
         var skipped by remember(ads) { mutableIntStateOf(0) }
         val urgent = ads.first().tap != AdTap.Next
@@ -216,7 +228,7 @@ fun NeonHome(
 
 /** The city's mains: lights stutter on when you come home, and go out while memory is cleared. */
 @Composable
-private fun rememberPower(bootKey: Any?, purging: Boolean): Animatable<Float, *> {
+private fun rememberPower(bootKey: Any?, purging: Boolean): Animatable<Float, AnimationVector1D> {
     val a = remember { Animatable(1f) }
     val dark by rememberUpdatedState(purging)
     LaunchedEffect(purging) {
@@ -227,12 +239,11 @@ private fun rememberPower(bootKey: Any?, purging: Boolean): Animatable<Float, *>
     return a
 }
 
-private suspend fun Animatable<Float, *>.lightsOn() {
-    @Suppress("UNCHECKED_CAST") val a = this as Animatable<Float, androidx.compose.animation.core.AnimationVector1D>
+private suspend fun Animatable<Float, AnimationVector1D>.lightsOn() {
     delay(90)
-    a.snapTo(0.65f); delay(70)
-    a.snapTo(0.38f); delay(110)
-    a.animateTo(1f, tween(420))
+    snapTo(0.65f); delay(70)
+    snapTo(0.38f); delay(110)
+    animateTo(1f, tween(420))
 }
 
 // ---------------------------------------------------------------- clock

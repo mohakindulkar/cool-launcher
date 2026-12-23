@@ -20,9 +20,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "w393dp-h873dp-night-xxhdpi")
 class HomeScreenshotTest {
     @get:Rule val compose = createComposeRule()
-    private fun at(h: Int, m: Int = 12) = Fixtures.evening.withHour(h).withMinute(m)
+    private fun at(h: Int, m: Int = 12) = (0L..3L).map { Fixtures.evening.withHour(h).withMinute(m).minusDays(it) }.first { dev.coollauncher.ui.neon.districtAt(it) == dev.coollauncher.ui.neon.District.Core }
 
-    @Test fun nightRain() = compose.shoot("home_night_rain") { Fixtures.Home() }
+    @Test fun nightRain() = compose.shoot("home_night_rain") { Fixtures.Home(now = at(21, 47)) }
     @Test fun day() = compose.shoot("home_day") { Fixtures.Home(HomeStyle(showSigns = true), MusicState.Idle, now = at(11), weather = WeatherNow("Sunny", 31, 0L, "Downtown"), phone = PhoneState(92, true, 31f, 3_900_000_000L, 7_700_000_000L, minutesToFull = 23)) }
     @Test fun dusk() = compose.shoot("home_dusk_orbit") { Fixtures.Home(HomeStyle(NeonClock.Ring), MusicState.Idle, now = at(18, 38), weather = WeatherNow("Partly cloudy", 27, 0L, "Downtown")) }
     @Test fun dawn() = compose.shoot("home_dawn") { Fixtures.Home(HomeStyle(), MusicState.Idle, now = at(6, 25), weather = WeatherNow("Fog", 16, 0L, "Downtown")) }
