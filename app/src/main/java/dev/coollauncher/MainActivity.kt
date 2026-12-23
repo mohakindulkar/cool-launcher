@@ -87,6 +87,9 @@ import dev.coollauncher.ui.components.launchOptions
 import dev.coollauncher.ui.drawer.AppDrawer
 import dev.coollauncher.ui.drawer.AppPickerDialog
 import dev.coollauncher.ui.drawer.DrawerActions
+import dev.coollauncher.ui.components.LocalShortcuts
+import dev.coollauncher.ui.components.LocalWaiting
+import dev.coollauncher.ui.components.id
 import dev.coollauncher.ui.drawer.HiddenAppsSheet
 import dev.coollauncher.ui.drawer.MoveToGroupDialog
 import dev.coollauncher.ui.drawer.RenameGroupDialog
@@ -260,6 +263,24 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val gameOn by vm.prefs.gameOn.collectAsStateWithLifecycle()
     val gameOff by vm.prefs.gameOff.collectAsStateWithLifecycle()
     var gameAppsOpen by remember { mutableStateOf(false) }
+    val vaultLock by vm.prefs.vaultLock.collectAsStateWithLifecycle()
+    val dots by vm.prefs.dots.collectAsStateWithLifecycle()
+    val contactsAsked by vm.prefs.contactsAsked.collectAsStateWithLifecycle()
+    var contactsOn by remember { mutableStateOf(dev.coollauncher.data.Search.canReadContacts(context)) }
+    val contactsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { contactsOn = it; vm.prefs.setContactsAsked() }
+    val waitingIds by dev.coollauncher.media.Waiting.apps.collectAsStateWithLifecycle()
+    // Look for waiting notifications only while the launcher is in front.
+    androidx.lifecycle.compose.LifecycleResumeEffect(dots, mediaAccess) {
+        contactsOn = dev.coollauncher.data.Search.canReadContacts(context)
+        dev.coollauncher.media.Waiting.watch(dots && mediaAccess)
+        if (!dots || !mediaAccess) dev.coollauncher.media.Waiting.clear()
+        onPauseOrDispose { dev.coollauncher.media.Waiting.watch(false) }
+    }
+    val openVault: () -> Unit = { if (vaultLock) dev.coollauncher.system.VaultLock.ask(context, "Unlock to see your hidden apps") { hiddenOpen = true } else hiddenOpen = true }
+    // Whoever picks the phone up next has to unlock it again.
+    androidx.lifecycle.compose.LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (vaultLock) hiddenOpen = false }
+    // Lists in settings would give the Vault away, so its apps stay out of them while it's locked.
+    val listedApps = if (vaultLock) visibleApps else visibleApps + hiddenApps
     val edgePaused by vm.prefs.edgePaused.collectAsStateWithLifecycle()
     val foodApp by vm.prefs.foodApp.collectAsStateWithLifecycle()
     var foodOpen by remember { mutableStateOf(false) }
@@ -306,7 +327,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
     }
 
     NeonTheme(accent, neonMode) {
-    CompositionLocalProvider(LocalLedger provides ledger, LocalGlyphIcons provides glyphIcons) {
+    CompositionLocalProvider(LocalLedger provides ledger, LocalGlyphIcons provides glyphIcons, LocalWaiting provides waitingIds, LocalShortcuts provides vm.shortcuts) {
         val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
@@ -609,6 +630,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     ramPurging = ramPurging,
                     onAd = { deliver(it) },
                     edge = edgeFault, update = waitingUpdate?.version,
+                    waiting = remember(waitingIds, visibleApps) { visibleApps.filter { it.id in waitingIds }.distinctBy { it.id } },
+                    onNotifications = { SystemActions.expandNotifications(context) },
                     ramMessage = ramMessage,
                     onClearRam = {
                         if (!ramPurging) scope.launch {
@@ -655,7 +678,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     .drawBehind { drawRect(neonC.bg) })
             }
             if (drawerVisible) {
-                val drawerActions = remember(launch) {
+                val drawerActions = remember(launch, contactsOn, contactsAsked, vaultLock) {
                     DrawerActions(
                         onLaunch = { app, bounds -> launch(app, bounds) },
                         onToggleFavorite = vm::toggleFavorite,
@@ -665,9 +688,15 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         onMoveToGroup = { moving = it },
                         onRenameGroup = { renaming = it },
                         onSearchStore = { SystemActions.searchStore(context, it) },
-                        onShowHidden = { hiddenOpen = true },
+                        onShowHidden = openVault,
                         onMode = vm.prefs::setDrawerMode,
                         onOpenSettings = { settingsOpen = true },
+                        onSearchWeb = { SystemActions.searchWeb(context, it) },
+                        onCopy = { SystemActions.copy(context, it) },
+                        people = { dev.coollauncher.data.Search.people(context, it) },
+                        onCall = { SystemActions.start(context, Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", it.number, null))) },
+                        onText = { SystemActions.start(context, Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", it.number, null))) },
+                        onOfferContacts = if (contactsOn || contactsAsked) null else ({ contactsLauncher.launch(Manifest.permission.READ_CONTACTS) }),
                     )
                 }
                 // The motion lives on this box, so following your finger moves the drawer
@@ -708,7 +737,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     shizuku, Updater.currentVersion, update,
                     accent = accent, backdrop = backdrop, cityMotion = cityMotion, ads = ads, realWeather = realWeather, phone = phone, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
                     weatherPlace = dev.coollauncher.system.Place.decode(weatherPlace)?.name.orEmpty(),
-                    unlockFx = unlockFx, gameMode = gameMode, foodApp = (visibleApps + hiddenApps).firstOrNull { it.packageName == foodApp }?.label.orEmpty(), doubleTapSleep = doubleTapSleep,
+                    unlockFx = unlockFx, gameMode = gameMode, vaultLock = vaultLock, vaultLockable = remember(settingsOpen) { dev.coollauncher.system.VaultLock.available(context) }, dots = dots, contacts = contactsOn, foodApp = (visibleApps + hiddenApps).firstOrNull { it.packageName == foodApp }?.label.orEmpty(), doubleTapSleep = doubleTapSleep,
                     purgeKeepCount = purgeKeep.size, purgeForceCount = purgeForce.size,
                     edgeLog = remember(settingsOpen, edgeLogTick) { dev.coollauncher.edge.EdgeLog.read(context) },
                     missingPermissions = remember(settingsOpen, isDefaultHome, shizuku) {
@@ -722,7 +751,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onSetDefaultHome = { homeRoleLauncher.launch(SystemActions.homeRoleIntent(context)) },
                     onWallpaper = { SystemActions.pickWallpaper(context) },
                     onDrawerMode = vm.prefs::setDrawerMode,
-                    onShowHidden = { hiddenOpen = true },
+                    onShowHidden = openVault,
                     onPickSwipe = { pickingSwipe = it },
                     onEdgeEnabled = { on ->
                         vm.prefs.setEdgeBarEnabled(on)
@@ -743,6 +772,15 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     onGameMode = vm.prefs::setGameMode,
                     onGameApps = { gameAppsOpen = true },
                     onFoodApp = { foodOpen = true },
+                    onVaultLock = { on ->
+                        if (on) vm.prefs.setVaultLock(true)
+                        else dev.coollauncher.system.VaultLock.ask(context, "Unlock to turn the lock off") { vm.prefs.setVaultLock(false) }
+                    },
+                    onDots = { on -> vm.prefs.setDots(on); if (on && !mediaAccess) SystemActions.openMediaAccessSettings(context) },
+                    onContacts = {
+                        // Refused twice, Android stops asking and only its own settings page can change it.
+                        if (contactsOn || contactsAsked) SystemActions.openOwnAppInfo(context) else contactsLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    },
                     onAddTile = {
                         if (!dev.coollauncher.edge.EdgeTileService.offer(context))
                             Toast.makeText(context, "Open Quick Settings, tap Edit and drag in \"Edge bar\"", Toast.LENGTH_LONG).show()
@@ -812,7 +850,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
             )
         }
         if (gameAppsOpen) {
-            val apps = remember(visibleApps, hiddenApps) { (visibleApps + hiddenApps).filter { it.component.packageName != context.packageName } }
+            val apps = remember(listedApps) { listedApps.filter { it.component.packageName != context.packageName } }
             // Null until every app has been asked, so the list opens once, already in order.
             val tagged by produceState<Set<String>?>(null, apps) {
                 value = withContext(kotlinx.coroutines.Dispatchers.IO) { apps.map { it.component.packageName }.filterTo(HashSet()) { dev.coollauncher.edge.GameMode.isGame(context, it) } }
@@ -839,7 +877,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
         )
         if (purgeRulesOpen) {
             dev.coollauncher.ui.settings.PurgeRulesSheet(
-                apps = (visibleApps + hiddenApps).filter { it.component.packageName != context.packageName },
+                apps = listedApps.filter { it.component.packageName != context.packageName },
                 keep = purgeKeep,
                 force = purgeForce,
                 onRule = vm.prefs::setPurgeRule,

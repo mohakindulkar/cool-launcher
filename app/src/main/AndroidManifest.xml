@@ -24,6 +24,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Asked for only when you choose to search contacts from the drawer. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Only for the late-night hologram that turns Do Not Disturb on until morning. -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 

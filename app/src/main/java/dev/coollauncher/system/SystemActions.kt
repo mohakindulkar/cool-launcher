@@ -90,6 +90,17 @@ object SystemActions {
         }
     }
 
+    fun searchWeb(context: Context, query: String) {
+        if (!start(context, Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, query)))
+            start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}")))
+    }
+
+    fun copy(context: Context, text: String) {
+        context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Answer", text))
+        // Android 13 and up show their own "copied" note.
+        if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(context, "Copied $text", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     fun start(context: Context, intent: Intent): Boolean = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true

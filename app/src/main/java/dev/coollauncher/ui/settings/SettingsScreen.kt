@@ -114,6 +114,11 @@ data class SettingsState(
     val unlockFx: UnlockFx = UnlockFx.Full,
     val gameMode: Boolean = true,
     val foodApp: String = "",
+    val vaultLock: Boolean = true,
+    /** False on a phone with no screen lock. */
+    val vaultLockable: Boolean = true,
+    val dots: Boolean = true,
+    val contacts: Boolean = false,
     val doubleTapSleep: Boolean = true,
 )
 
@@ -153,6 +158,9 @@ class SettingsActions(
     val onGameMode: (Boolean) -> Unit = {},
     val onGameApps: () -> Unit = {},
     val onFoodApp: () -> Unit = {},
+    val onVaultLock: (Boolean) -> Unit = {},
+    val onDots: (Boolean) -> Unit = {},
+    val onContacts: () -> Unit = {},
     val onAddTile: () -> Unit = {},
     val onDoubleTapSleep: (Boolean) -> Unit = {},
 )
@@ -273,11 +281,25 @@ private fun LookTab(state: SettingsState, actions: SettingsActions) {
 private fun AppsTab(state: SettingsState, actions: SettingsActions) {
     Label("Inventory (app drawer)")
     Choice(DrawerMode.entries, state.drawerMode, { it.label }, actions.onDrawerMode)
-    Hint("Hold an app to move it to another group, hide it or uninstall it. Hold a group's sign to rename it.")
+    Hint("Search takes initials (cod), sums (18% of 2400), people and the web. Hold an app for its shortcuts, or to move, hide or uninstall it. Hold a group's sign to rename it.")
     Item(
         "Vault (hidden apps)",
         if (state.hiddenCount == 0) "Empty. Hold an app in the drawer and choose Hide app." else "${state.hiddenCount} hidden. You can also hold empty space in the drawer to open it.",
     ) { Act("Open", onClick = actions.onShowHidden) }
+    Toggle(
+        "Lock the Vault",
+        if (state.vaultLockable) "Asks for your fingerprint, face or PIN. While it's on, hidden apps also stay out of the game, food and RAM lists."
+        else "Set a screen lock in Android's settings first. Until then the Vault opens for anyone.",
+        state.vaultLock, actions.onVaultLock,
+    )
+    Toggle(
+        "Notification dots",
+        (if (state.dots && !state.mediaAccess) "Needs notification access. " else "") + "A lit corner on apps with something waiting, and their icons beside the date on home. Only looks at which app, never at what it says.",
+        state.dots, actions.onDots,
+    )
+    Item("Contacts in search", if (state.contacts) "On. Type a name in the drawer to call or text. They never leave the phone." else "Off. Lets the drawer's search find people to call or text.") {
+        Act(if (state.contacts) "Manage" else "Allow", onClick = actions.onContacts)
+    }
 
     Label("Swipes on the home screen")
     Hint("Up opens all apps, down opens notifications. Sideways, the screen is split into three equal bands, and each can open its own app. Tap one to choose.")

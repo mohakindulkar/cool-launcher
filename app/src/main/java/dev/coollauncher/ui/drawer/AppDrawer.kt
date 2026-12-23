@@ -109,6 +109,26 @@ import dev.coollauncher.ui.neon.NeonType
 import dev.coollauncher.ui.neon.chamfer
 import dev.coollauncher.ui.neon.hexPath
 import dev.coollauncher.ui.neon.sign
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Contacts
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Shop
+import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.stateDescription
+import dev.coollauncher.data.AppShortcut
+import dev.coollauncher.data.Person
+import dev.coollauncher.data.Search
+import dev.coollauncher.ui.components.LocalShortcuts
+import dev.coollauncher.ui.components.LocalWaiting
+import dev.coollauncher.ui.components.ShortcutSource
+import dev.coollauncher.ui.components.id
+import dev.coollauncher.ui.components.waitingDot
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -129,6 +149,13 @@ class DrawerActions(
     val onShowHidden: () -> Unit,
     val onMode: (DrawerMode) -> Unit,
     val onOpenSettings: () -> Unit = {},
+    val onSearchWeb: (String) -> Unit = {},
+    val onCopy: (String) -> Unit = {},
+    val people: suspend (String) -> List<Person> = { emptyList() },
+    val onCall: (Person) -> Unit = {},
+    val onText: (Person) -> Unit = {},
+    /** Offered while contact search has never been answered; null afterwards. */
+    val onOfferContacts: (() -> Unit)? = null,
 )
 
 /** Groups longer than this fold, with a "+12" sign in the last place. */
@@ -158,7 +185,11 @@ private sealed interface Cell {
     }
     /** [mark] is set on the first app of each letter in A to Z. */
     class App(val app: AppInfo, val color: Color, scope: String, val mark: Char? = null) : Cell { override val key = "$scope:${app.key}" }
-    class More(val group: String, val count: Int, val color: Color) : Cell { override val key get() = "m:$group" }
+    /** [apps] are the ones folded away. */
+    class More(val group: String, val count: Int, val color: Color, val apps: List<AppInfo>) : Cell { override val key get() = "m:$group" }
+    /** A line that isn't an app: a sum's answer, or somewhere else to look. */
+    class Line(override val key: String, val icon: ImageVector, val title: String, val note: String?, val onClick: () -> Unit) : Cell
+    class Human(val person: Person) : Cell { override val key get() = "c:${person.name}:${person.number}" }
 }
 
 /**
@@ -183,9 +214,14 @@ fun AppDrawer(
     var query by rememberSaveable { mutableStateOf("") }
     val searching = query.isNotBlank()
     val results = remember(apps, query) {
-        val q = query.trim()
-        if (q.isEmpty()) apps else apps.filter { it.label.contains(q, ignoreCase = true) }
-            .sortedBy { !it.label.startsWith(q, ignoreCase = true) }
+        if (query.isBlank()) apps else Search.apps(apps, query)
+    }
+    val sum = remember(query) { Search.answer(query) }
+    var people by remember { mutableStateOf(emptyList<Person>()) }
+    LaunchedEffect(query, actions.onOfferContacts == null) {
+        if (query.isBlank()) { people = emptyList(); return@LaunchedEffect }
+        delay(120) // wait for a pause in the typing
+        people = actions.people(query)
     }
     val focus = LocalFocusManager.current
     val ledger = remember { LongPressLedger() }
@@ -196,10 +232,18 @@ fun AppDrawer(
     val colorOf = remember(groups, c) {
         buildMap { groups.forEach { g -> val col = c.groupSign(g.name); g.apps.forEach { put(it.key, col) } } }
     }
-    val cells = remember(searching, results, apps, groups, mode, pinned, open, c) {
+    val cells = remember(searching, results, apps, groups, mode, pinned, open, c, sum, people, actions) {
         buildList<Cell> {
             when {
-                searching -> results.forEach { add(Cell.App(it, colorOf[it.key] ?: c.accent, "s")) }
+                searching -> {
+                    val q = query.trim()
+                    if (sum != null) add(Cell.Line("sum", Icons.Rounded.Calculate, "= $sum", "Tap to copy") { actions.onCopy(sum) })
+                    results.forEach { add(Cell.App(it, colorOf[it.key] ?: c.accent, "s")) }
+                    people.forEach { add(Cell.Human(it)) }
+                    if (sum == null && q.length >= 2) actions.onOfferContacts?.let { add(Cell.Line("ask", Icons.Rounded.Contacts, "Search your contacts too", "Android will ask. They never leave the phone.", it)) }
+                    add(Cell.Line("web", Icons.Rounded.Public, "Search the web", "“$q”") { actions.onSearchWeb(q) })
+                    if (results.isEmpty() && sum == null) add(Cell.Line("store", Icons.Rounded.Shop, "Search the Play Store", "No installed app matches “$q”") { actions.onSearchStore(q) })
+                }
                 mode == DrawerMode.AtoZ -> apps
                     .groupBy { it.label.firstOrNull()?.uppercaseChar()?.takeIf { ch -> ch.isLetter() } ?: '#' }
                     .toSortedMap()
@@ -214,7 +258,7 @@ fun AppDrawer(
                         val isOpen = !foldable || g.name in open
                         add(Cell.Header(g.name, g.apps.size, col, open = isOpen, foldable = foldable))
                         (if (isOpen) g.apps else g.apps.take(FOLD - 1)).forEach { add(Cell.App(it, col, g.name)) }
-                        if (!isOpen) add(Cell.More(g.name, g.apps.size - (FOLD - 1), col))
+                        if (!isOpen) add(Cell.More(g.name, g.apps.size - (FOLD - 1), col, g.apps.drop(FOLD - 1)))
                     }
                 }
             }
@@ -256,14 +300,20 @@ fun AppDrawer(
         Box(Modifier.weight(1f).fillMaxWidth().emptySpaceLongPress(ledger, onLongPress = actions.onShowHidden)) {
             when {
                 loading && apps.isEmpty() -> HexSpinner(Modifier.align(Alignment.Center).size(56.dp))
-                searching && results.isEmpty() -> NoMatches(query, actions.onSearchStore, Modifier.align(Alignment.Center))
-                else -> AppGrid(cells, grid, items, best = if (searching) results.firstOrNull()?.key else null,
+                else -> AppGrid(cells, grid, items, best = if (searching && sum == null) results.firstOrNull()?.key else null,
                     onToggle = { g -> open = if (g in open) open - g else open + g })
             }
         }
         if (!searching && stops.size > 1) ScrubStrip(stops, browse, letters = mode == DrawerMode.AtoZ)
-        SearchBar(query, { query = it }, apps.size, mode, actions, onGo = {
-            results.firstOrNull()?.let { actions.onLaunch(it, null); focus.clearFocus() }
+        SearchBar(query, { query = it }, mode, actions, onGo = {
+            // The sum if there is one, else the best app, person, or the web.
+            val app = results.firstOrNull()
+            when {
+                sum != null -> actions.onCopy(sum)
+                app != null -> { actions.onLaunch(app, null); focus.clearFocus() }
+                people.isNotEmpty() -> actions.onCall(people.first())
+                query.isNotBlank() -> actions.onSearchWeb(query.trim())
+            }
         })
     }
 }
@@ -289,13 +339,17 @@ private fun AppGrid(cells: List<Cell>, state: LazyGridState, a: ItemActions, bes
         itemsIndexed(
             cells,
             key = { _, cell -> cell.key },
-            span = { _, cell -> GridItemSpan(if (cell is Cell.Header) maxLineSpan else 1) },
+            span = { _, cell -> GridItemSpan(if (cell is Cell.Header || cell is Cell.Line || cell is Cell.Human) maxLineSpan else 1) },
             contentType = { _, cell -> cell::class },
         ) { _, cell ->
             when (cell) {
                 is Cell.Header -> ShopSign(cell, a, onToggle)
                 is Cell.App -> DrawerItem(cell.app, cell.color, a, Modifier.animateItem(), best = cell.app.key == best, mark = cell.mark)
                 is Cell.More -> MoreItem(cell) { onToggle(cell.group) }
+                is Cell.Line -> FoundRow(cell.icon, cell.title, cell.note, cell.onClick)
+                is Cell.Human -> FoundRow(Icons.Rounded.Call, cell.person.name, cell.person.number, { a.actions.onCall(cell.person) }) {
+                    IconButton(onClick = { a.actions.onText(cell.person) }) { Icon(Icons.Rounded.Sms, contentDescription = "Message ${cell.person.name}", tint = LocalNeon.current.accent) }
+                }
             }
         }
     }
@@ -353,7 +407,8 @@ private fun ShopSign(cell: Cell.Header, a: ItemActions, onToggle: (String) -> Un
 @Composable
 private fun DrawerItem(app: AppInfo, color: Color, a: ItemActions, modifier: Modifier = Modifier, best: Boolean = false, mark: Char? = null) {
     val c = LocalNeon.current
-    var menu by remember { mutableStateOf(false) }
+    val menu = rememberAppMenu(app)
+    val waiting = app.id in LocalWaiting.current
     var bounds by remember { mutableStateOf<Rect?>(null) }
     Box(modifier) {
         Column(
@@ -365,14 +420,15 @@ private fun DrawerItem(app: AppInfo, color: Color, a: ItemActions, modifier: Mod
                 .combinedClickable(
                     onClickLabel = "Open",
                     onLongClickLabel = "More options",
-                    onLongClick = { a.ledger.childHandled(); menu = true },
+                    onLongClick = { a.ledger.childHandled(); menu.open() },
                     onClick = { a.actions.onLaunch(app, bounds) },
                 )
+                .then(if (waiting) Modifier.semantics { stateDescription = "Notification waiting" } else Modifier)
                 .padding(vertical = 8.dp, horizontal = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             HidingIcon(app, a.mono, color, app.key in a.hiding, onDone = { a.hidden(app) },
-                Modifier.size(54.dp).onGloballyPositioned { bounds = it.boundsInRoot() })
+                Modifier.size(54.dp).waitingDot(waiting, c.accent, c.bg).onGloballyPositioned { bounds = it.boundsInRoot() })
             Spacer(Modifier.height(5.dp))
             Text(app.label, style = NeonType.label.copy(fontWeight = FontWeight.Medium), color = c.text, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -380,8 +436,7 @@ private fun DrawerItem(app: AppInfo, color: Color, a: ItemActions, modifier: Mod
         if (mark != null) Text(mark.toString(), style = NeonType.title.copy(fontSize = 17.sp, lineHeight = 18.sp), color = c.accent,
             modifier = Modifier.padding(start = 5.dp, top = 4.dp))
         AppMenu(
-            expanded = menu,
-            onDismiss = { menu = false },
+            state = menu,
             isFavorite = app.key in a.favoriteKeys,
             onToggleFavorite = { a.actions.onToggleFavorite(app) },
             onAppInfo = { a.actions.onAppInfo(app) },
@@ -399,7 +454,8 @@ private fun MoreItem(cell: Cell.More, onOpen: () -> Unit) {
         Modifier.fillMaxWidth().clip(chamfer(10.dp)).clickable(onClickLabel = "Show all of ${cell.group}", onClick = onOpen).padding(vertical = 8.dp, horizontal = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+        val waiting = LocalWaiting.current
+        Box(Modifier.size(54.dp).waitingDot(cell.apps.any { it.id in waiting }, c.accent, c.bg), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) { drawPath(hexPath(size, 1.dp.toPx()), cell.color) }
             Text("+${cell.count}", style = NeonType.title.copy(fontSize = 17.sp), color = c.bg)
         }
@@ -546,7 +602,6 @@ private fun HidingIcon(app: AppInfo, mono: Boolean, tint: Color, hiding: Boolean
 private fun SearchBar(
     query: String,
     onQuery: (String) -> Unit,
-    count: Int,
     mode: DrawerMode,
     actions: DrawerActions,
     onGo: () -> Unit,
@@ -560,7 +615,7 @@ private fun SearchBar(
         TextField(
             value = query,
             onValueChange = onQuery,
-            placeholder = { Text("Search $count apps", style = NeonType.label.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium)) },
+            placeholder = { Text("Search apps, people, sums", style = NeonType.label.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium)) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) IconButton(onClick = { onQuery("") }) { Icon(Icons.Rounded.Close, contentDescription = "Clear search") }
@@ -599,10 +654,41 @@ private fun SearchBar(
     }
 }
 
+/** A held app's menu: null while closed, else the app's own shortcuts. They load first, so the menu opens at its full size. */
+class AppMenuState internal constructor(private val app: AppInfo, private val scope: kotlinx.coroutines.CoroutineScope, val source: ShortcutSource) {
+    var shortcuts by mutableStateOf<List<AppShortcut>?>(null)
+        private set
+
+    fun open() { scope.launch { shortcuts = withTimeoutOrNull(250) { source.load(app) }.orEmpty() } }
+    fun close() { shortcuts = null }
+}
+
+@Composable
+fun rememberAppMenu(app: AppInfo): AppMenuState {
+    val scope = rememberCoroutineScope()
+    val source = LocalShortcuts.current
+    return remember(app, source) { AppMenuState(app, scope, source) }
+}
+
+@Composable
+fun ShortcutItems(state: AppMenuState) {
+    val c = LocalNeon.current
+    // Kept while the menu fades out, so it doesn't collapse on its way.
+    var shown by remember { mutableStateOf(emptyList<AppShortcut>()) }
+    state.shortcuts?.let { shown = it }
+    shown.forEach { s ->
+        DropdownMenuItem(
+            leadingIcon = { if (s.icon != null) Image(s.icon, contentDescription = null, modifier = Modifier.size(24.dp)) else Spacer(Modifier.size(24.dp)) },
+            text = { Text(s.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            onClick = { state.close(); state.source.open(s) },
+        )
+    }
+    if (shown.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(1.dp).background(c.accent.copy(alpha = 0.5f)))
+}
+
 @Composable
 fun AppMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
+    state: AppMenuState,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onAppInfo: () -> Unit,
@@ -610,25 +696,32 @@ fun AppMenu(
     onHide: (() -> Unit)? = null,
     onMoveToGroup: (() -> Unit)? = null,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, shape = MaterialTheme.shapes.large) {
+    DropdownMenu(expanded = state.shortcuts != null, onDismissRequest = state::close, shape = MaterialTheme.shapes.large) {
+        ShortcutItems(state)
         DropdownMenuItem(
             text = { Text(if (isFavorite) "Remove from home" else "Add to home") },
-            onClick = { onDismiss(); onToggleFavorite() },
+            onClick = { state.close(); onToggleFavorite() },
         )
-        if (onMoveToGroup != null) DropdownMenuItem(text = { Text("Move to group") }, onClick = { onDismiss(); onMoveToGroup() })
-        if (onHide != null) DropdownMenuItem(text = { Text("Hide app") }, onClick = { onDismiss(); onHide() })
-        DropdownMenuItem(text = { Text("App info") }, onClick = { onDismiss(); onAppInfo() })
-        if (onUninstall != null) DropdownMenuItem(text = { Text("Uninstall") }, onClick = { onDismiss(); onUninstall() })
+        if (onMoveToGroup != null) DropdownMenuItem(text = { Text("Move to group") }, onClick = { state.close(); onMoveToGroup() })
+        if (onHide != null) DropdownMenuItem(text = { Text("Hide app") }, onClick = { state.close(); onHide() })
+        DropdownMenuItem(text = { Text("App info") }, onClick = { state.close(); onAppInfo() })
+        if (onUninstall != null) DropdownMenuItem(text = { Text("Uninstall") }, onClick = { state.close(); onUninstall() })
     }
 }
 
+/** A search result that isn't an app, across the full width. */
 @Composable
-private fun NoMatches(query: String, onSearchStore: (String) -> Unit, modifier: Modifier) {
-    Column(modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("No apps match “${query.trim()}”", style = MaterialTheme.typography.titleMedium, color = LocalNeon.current.text, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(16.dp))
-        NeonButton(Modifier, onClick = { onSearchStore(query.trim()) }, label = "Search the Play Store", filled = true) {
-            Text("Search the Play Store", style = NeonType.label.copy(fontSize = 16.sp), color = it, modifier = Modifier.padding(horizontal = 20.dp))
+private fun FoundRow(icon: ImageVector, title: String, note: String?, onClick: () -> Unit, end: (@Composable () -> Unit)? = null) {
+    val c = LocalNeon.current
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(chamfer(10.dp)).background(c.panelHi).clickable(onClick = onClick).heightIn(min = 56.dp).padding(start = 14.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = c.accent, modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(title, style = NeonType.label.copy(fontSize = 17.sp), color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (note != null) Text(note, style = NeonType.label.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        end?.invoke()
     }
 }

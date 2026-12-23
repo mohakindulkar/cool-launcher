@@ -10,6 +10,16 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="screenshots/drawer_groups.png" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
+## What's new in 0.7.6
+
+- **The Vault locks.** Hidden apps open with your fingerprint, face or PIN. It locks again when you
+  leave, and hidden apps stay out of the game, food and RAM lists. Android does the checking.
+- **Hold an app for its shortcuts**, like a new chat or an incognito tab. Up to four, above the rest
+  of the menu.
+- **Notification dots.** A lit corner on the app in the drawer, and the icons of waiting apps beside
+  the date on home. The launcher looks only while home is in front, and only at which app.
+- **Smarter search.** Initials (cod), sums (18% of 2400), people to call or text, and the web.
+
 ## What's new in 0.7.5
 
 - **Edge bar switch in Quick Settings.** One tap takes every edge window away, so sites and apps can
@@ -188,7 +198,7 @@ removed in 0.7.
 1. Install [`dist/CoolLauncher.apk`](dist/CoolLauncher.apk).
 2. Press Home and choose **Cool Launcher**, or long-press the home screen → **Make default**.
 3. Allow **notification access** from the music card so it can show what's playing.
-   Notifications aren't read.
+   The dots use it too. The launcher looks at which app has a notification, never at what it says.
    On Android 13+, a sideloaded app may show this setting greyed out. Open
    *App info → ⋮ → Allow restricted settings*, then try again.
 4. Optional: allow the **microphone** in settings so the bars react to sound. Nothing is recorded.

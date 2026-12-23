@@ -1,11 +1,12 @@
 {
-  "versionCode": 37,
-  "versionName": "0.7.5",
-  "sizeBytes": 3080997,
-  "notes": "Edge bar switch, and holograms that do things",
+  "versionCode": 38,
+  "versionName": "0.7.6",
+  "sizeBytes": 3113825,
+  "notes": "Locked Vault, app shortcuts, dots and smarter search",
   "changes": [
-    "One tap in Quick Settings turns the edge bar off and on. Add it from Ripperdoc, Edge bar",
-    "Tap holograms for the forecast, air quality, screen time, unused apps, alarms and more. The X waves one away",
-    "The edge strip no longer holds other apps at 120 Hz"
+    "The Vault opens with your fingerprint, face or PIN",
+    "Hold an app for its own shortcuts, like a new chat",
+    "A lit corner marks apps with a notification waiting, and their icons show beside the date on home",
+    "Search takes initials, sums, people and the web"
   ]
 }

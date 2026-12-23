@@ -43,6 +43,9 @@ data class AppInfo(
     val packageName: String get() = component.packageName
 }
 
+/** One of an app's own shortcuts, like "New chat". */
+class AppShortcut(val label: String, val icon: ImageBitmap?, internal val info: android.content.pm.ShortcutInfo? = null)
+
 class AppRepository(private val context: Context) {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val userManager = context.getSystemService(UserManager::class.java)
@@ -81,6 +84,27 @@ class AppRepository(private val context: Context) {
 
     fun launch(app: AppInfo, bounds: android.graphics.Rect?, options: android.os.Bundle?) {
         runCatching { launcherApps.startMainActivity(app.component, app.user, bounds, options) }
+    }
+
+    /** Up to four, the app's own order. Android only tells the default home app. */
+    suspend fun shortcuts(app: AppInfo): List<AppShortcut> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!launcherApps.hasShortcutHostPermission()) return@runCatching emptyList()
+            val ask = LauncherApps.ShortcutQuery().setPackage(app.packageName)
+                .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC)
+            launcherApps.getShortcuts(ask, app.user).orEmpty()
+                .filter { it.isEnabled && (it.activity == null || it.activity == app.component) }
+                .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank }))
+                .take(4)
+                .map { s ->
+                    val icon = runCatching { launcherApps.getShortcutIconDrawable(s, 0)?.let { renderPlain(it, 72).asImageBitmap() } }.getOrNull()
+                    AppShortcut((s.shortLabel ?: s.longLabel ?: s.id).toString(), icon, s)
+                }
+        }.getOrDefault(emptyList())
+    }
+
+    fun open(shortcut: AppShortcut) {
+        shortcut.info?.let { runCatching { launcherApps.startShortcut(it, null, null) } }
     }
 
     fun openAppInfo(app: AppInfo) {
@@ -163,10 +187,10 @@ class AppRepository(private val context: Context) {
         l.draw(canvas)
     }
 
-    private fun renderPlain(d: Drawable): Bitmap {
-        val bmp = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+    private fun renderPlain(d: Drawable, px: Int = ICON_PX): Bitmap {
+        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
         val l = d.mutate()
-        l.setBounds(0, 0, ICON_PX, ICON_PX)
+        l.setBounds(0, 0, px, px)
         l.draw(Canvas(bmp))
         return bmp
     }

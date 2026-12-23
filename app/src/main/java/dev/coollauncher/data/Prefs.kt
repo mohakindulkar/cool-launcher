@@ -177,6 +177,19 @@ class Prefs(context: Context) {
         if (key == EdgeSwitch.PAUSED) paused.sync(p.getBoolean(key, false))
     }.also(sp::registerOnSharedPreferenceChangeListener)
 
+    private val vaultLockPref = boolPref("vault_lock", true)
+    val vaultLock = vaultLockPref.state
+    fun setVaultLock(v: Boolean) = vaultLockPref.set(v)
+
+    private val dotsPref = boolPref("notification_dots", true)
+    val dots = dotsPref.state
+    fun setDots(v: Boolean) = dotsPref.set(v)
+
+    /** The drawer offers contact search once; after an answer it's only in settings. */
+    private val contactsAskedPref = boolPref("contacts_asked", false)
+    val contactsAsked = contactsAskedPref.state
+    fun setContactsAsked() = contactsAskedPref.set(true)
+
     /** What EAT SOMETHING opens; empty until picked. */
     private val foodPref = Pref(sp.getString("food_app", "")!!) { putString("food_app", it) }
     val foodApp = foodPref.state

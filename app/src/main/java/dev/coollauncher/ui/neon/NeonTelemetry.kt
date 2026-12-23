@@ -39,6 +39,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.coollauncher.system.PhoneState
@@ -320,6 +324,8 @@ fun GreetingLine(
     hasPlace: Boolean,
     onPickPlace: () -> Unit,
     purging: Boolean = false,
+    waiting: List<dev.coollauncher.data.AppInfo> = emptyList(),
+    onNotifications: () -> Unit = {},
 ) {
     val c = LocalNeon.current
     // A purge swaps the greeting for the quickhack, glitching in and out.
@@ -338,6 +344,25 @@ fun GreetingLine(
                 Row {
                     Text(date, style = NeonType.readoutLarge, color = c.text, maxLines = 1)
                     if (alarm != null) Text("Alarm $alarm", style = NeonType.readoutLarge, color = c.accent, maxLines = 1, modifier = Modifier.padding(start = 14.dp))
+                    if (waiting.isNotEmpty()) {
+                        Spacer(Modifier.weight(1f))
+                        // Taller than the line but measured as nothing, so the clock below never moves.
+                        Row(
+                            Modifier
+                                .layout { m, k -> val p = m.measure(k.copy(minHeight = 0, maxHeight = 44.dp.roundToPx())); layout(p.width, 0) { p.place(0, 9.dp.roundToPx() - p.height / 2) } }
+                                .height(44.dp)
+                                .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Show notifications", onClick = onNotifications)
+                                .semantics(mergeDescendants = true) { contentDescription = "Waiting: " + waiting.joinToString { it.label } }
+                                .padding(start = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val fit = if (alarm == null) 4 else 2
+                            // Never "+1" where the icon itself would fit.
+                            val show = if (waiting.size <= fit) waiting else waiting.take(fit - 1)
+                            show.forEach { dev.coollauncher.ui.components.NativeIcon(it, false, Modifier.size(24.dp), tint = c.accent) }
+                            if (show.size < waiting.size) Text("+${waiting.size - show.size}", style = NeonType.readoutLarge, color = c.accent, maxLines = 1)
+                        }
+                    }
                 }
                 Text(
                     when {

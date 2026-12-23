@@ -1,6 +1,11 @@
 package dev.coollauncher
 
 import dev.coollauncher.data.AppGroups
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import dev.coollauncher.data.DrawerMode
 import dev.coollauncher.data.EdgeHandle
 import dev.coollauncher.edge.ShizukuState
@@ -112,4 +117,53 @@ class AppScreenshotTest {
     @Test fun settingsEdge() = settings(SettingsTab.Edge, "settings_edge")
     @Test fun settingsScreen() = settings(SettingsTab.Screen, "settings_screen")
     @Test fun settingsSystem() = settings(SettingsTab.System, "settings_system")
+
+    private fun ids(vararg names: String) = names.map { dev.coollauncher.media.AppId("pkg.$it", android.os.Process.myUserHandle()) }.toSet()
+    private val source = dev.coollauncher.ui.components.ShortcutSource({ app ->
+        if (app.label == "WhatsApp") listOf("Camera", "New chat", "Asha").map { dev.coollauncher.data.AppShortcut(it, Fixtures.nativeIcon(it).asImageBitmap()) } else emptyList()
+    })
+
+    /** WhatsApp, Gmail and a folded Zoom are waiting; holding WhatsApp shows its own shortcuts first. */
+    @Test fun dotsAndShortcuts() {
+        compose.shoot("drawer_dots") {
+            androidx.compose.runtime.CompositionLocalProvider(
+                dev.coollauncher.ui.components.LocalWaiting provides ids("WhatsApp", "Gmail", "Zoom"),
+                dev.coollauncher.ui.components.LocalShortcuts provides source,
+            ) { Drawer(DrawerMode.Groups) }
+        }
+        compose.onAllNodesWithText("WhatsApp")[0].performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(900)
+        compose.onAllNodes(androidx.compose.ui.test.isRoot())[0].performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(900)
+        compose.onNodeWithText("New chat").assertExists()
+        compose.onNodeWithText("Hide app").assertExists()
+        compose.onAllNodes(androidx.compose.ui.test.isRoot()).let { it[it.fetchSemanticsNodes().size - 1] }.captureRoboImage("../screenshots/menu_shortcuts.png")
+    }
+
+    @Test fun searchEverything() {
+        var copied = ""; var called = ""; var web = ""
+        val actions = DrawerActions({ _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, onSearchWeb = { web = it }, onCopy = { copied = it },
+            people = { if (it.startsWith("ca")) listOf(dev.coollauncher.data.Person("Cara Lin", "98765 43210"), dev.coollauncher.data.Person("Office Cab", "080 1234")) else emptyList() },
+            onCall = { called = it.name }, onOfferContacts = null)
+        compose.shoot("search_people") { AppDrawer(sample.flatMap { (g, n) -> n.map { Fixtures.app(it, g) } }, emptyList(), DrawerMode.Groups, false, emptySet(), actions) }
+        val field = compose.onNode(hasSetTextAction())
+        fun type(t: String) { field.performTextReplacement(t); compose.mainClock.advanceTimeBy(1000); compose.waitForIdle(); compose.mainClock.advanceTimeBy(500) }
+        type("ca")
+        compose.onRoot().captureRoboImage("../screenshots/search_people.png")
+        compose.onNodeWithText("Cara Lin").performClick()
+        compose.onNodeWithText("Search the web").performClick()
+        assert(called == "Cara Lin" && web == "ca") { "$called / $web" }
+        type("18% of 2400")
+        compose.onRoot().captureRoboImage("../screenshots/search_sum.png")
+        compose.onNodeWithText("= 432").performClick()
+        assert(copied == "432") { copied }
+    }
+
+    @Test fun homeWaiting() {
+        var opened = false
+        val many = listOf("WhatsApp", "Gmail", "Instagram", "GPay", "Slack", "Reddit").map { Fixtures.app(it) }
+        compose.shoot("home_waiting") { Fixtures.Home(waiting = many, onNotifications = { opened = true }) }
+        compose.onNodeWithContentDescription("Waiting: WhatsApp", substring = true).performClick()
+        assert(opened)
+    }
 }

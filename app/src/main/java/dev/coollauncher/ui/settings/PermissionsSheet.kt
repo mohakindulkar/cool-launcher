@@ -65,7 +65,7 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
     ) { Permissions.startEdgeBar(context) },
     PermissionItem(
         "Notification access",
-        "Lets the music panel show and control what's playing. Notifications aren't read.",
+        "Lets the music panel show and control what's playing, and puts a dot on apps with something waiting. What a notification says is never looked at.",
         Need.Recommended, SystemActions.hasMediaAccess(context),
     ) { SystemActions.openMediaAccessSettings(context) },
     PermissionItem(

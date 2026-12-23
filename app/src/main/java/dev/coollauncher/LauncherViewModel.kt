@@ -166,6 +166,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun launch(app: AppInfo, bounds: Rect?, options: Bundle?) = repo.launch(app, bounds, options)
     fun openAppInfo(app: AppInfo) = repo.openAppInfo(app)
     fun uninstall(app: AppInfo) = repo.uninstall(app)
+    val shortcuts = dev.coollauncher.ui.components.ShortcutSource(repo::shortcuts, repo::open)
 
     fun toggleFavorite(app: AppInfo) {
         val keys = prefs.favorites.value.orEmpty()

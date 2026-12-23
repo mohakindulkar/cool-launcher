@@ -77,7 +77,11 @@ import dev.coollauncher.system.PhoneState
 import dev.coollauncher.system.Strain
 import dev.coollauncher.system.WeatherNow
 import dev.coollauncher.system.greeting
+import dev.coollauncher.ui.components.LocalWaiting
 import dev.coollauncher.ui.components.NativeIcon
+import dev.coollauncher.ui.components.id
+import dev.coollauncher.ui.components.waitingDot
+import dev.coollauncher.ui.drawer.rememberAppMenu
 import dev.coollauncher.ui.drawer.AppMenu
 import dev.coollauncher.ui.gestures.LocalLedger
 import kotlinx.coroutines.delay
@@ -125,6 +129,9 @@ fun NeonHome(
     onClearRam: (() -> Unit)? = null,
     /** Does what a tapped ad sells. An ad in return is shown in its place for a few seconds. */
     onAd: suspend (Ad) -> Ad? = { null },
+    /** Apps with a notification waiting, shown small beside the date. */
+    waiting: List<AppInfo> = emptyList(),
+    onNotifications: () -> Unit = {},
     edge: EdgeFault? = null,
     /** Version of a waiting update. */
     update: String? = null,
@@ -191,7 +198,7 @@ fun NeonHome(
             RamBar(phone, purging = ramPurging, message = ramMessage, onClick = onClearRam)
             Spacer(Modifier.height(14.dp))
             val alarm = remember(now.minute) { nextAlarmText(context) }
-            GreetingLine(greeting(now.hour), dateText(now), alarm, weather, hasPlace, onPickPlace, ramPurging)
+            GreetingLine(greeting(now.hour), dateText(now), alarm, weather, hasPlace, onPickPlace, ramPurging, waiting, onNotifications)
             Spacer(Modifier.height(if (style.face == NeonClock.Ring) 18.dp else 22.dp))
             Glitch(trigger = bootKey, durationMs = 440) {
                 ClockFace(style.face, now, onFace, Modifier.onGloballyPositioned {
@@ -469,21 +476,21 @@ private fun AppSigns(
     val ledger = LocalLedger.current
     Column(modifier, horizontalAlignment = Alignment.End) {
         favorites.take(5).forEachIndexed { i, app ->
-            var menu by remember { mutableStateOf(false) }
+            val menu = rememberAppMenu(app)
             var bounds by remember { mutableStateOf<Rect?>(null) }
             Row(
                 Modifier.combinedClickable(
                     interactionSource = null, indication = null,
                     onClickLabel = "Open ${app.label}",
                     onLongClickLabel = "Options",
-                    onLongClick = { ledger.childHandled(); menu = true },
+                    onLongClick = { ledger.childHandled(); menu.open() },
                     onClick = { onLaunch(app, bounds) },
                 ).semantics { contentDescription = app.label },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.padding(vertical = 4.dp).size(50.dp).onGloballyPositioned { bounds = it.boundsInRoot() }) {
-                    NativeIcon(app, mono, Modifier.fillMaxSize(), tint = c.sign(i))
-                    AppMenu(menu, { menu = false }, isFavorite = true, onToggleFavorite = { onRemove(app) }, onAppInfo = { onAppInfo(app) }, onUninstall = null)
+                    NativeIcon(app, mono, Modifier.fillMaxSize().waitingDot(app.id in LocalWaiting.current, c.accent, c.bg), tint = c.sign(i))
+                    AppMenu(menu, isFavorite = true, onToggleFavorite = { onRemove(app) }, onAppInfo = { onAppInfo(app) }, onUninstall = null)
                 }
                 // The arm that holds it to the wall.
                 Canvas(Modifier.width(9.dp).height(2.dp)) { drawRect(c.sign(i).copy(alpha = 0.6f)) }

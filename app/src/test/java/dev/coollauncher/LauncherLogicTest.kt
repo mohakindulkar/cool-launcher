@@ -147,4 +147,31 @@ class LauncherLogicTest {
         assertEquals(listOf(Strain.None, Strain.None, Strain.Eased, Strain.Stopped, Strain.Stopped), (0..4).map { strainOf(false, it) })
         assertEquals(Strain.Eased, strainOf(true, 0))
     }
+
+    @Test fun searchForgivesHowYouType() {
+        val names = listOf("Call of Duty", "Calendar", "Discord", "Stage Z-Tune", "Google Pay", "Scoda")
+        fun find(q: String) = dev.coollauncher.data.Search.apps(names.map { Fixtures.app(it) }, q).map { it.label }
+        assertEquals(listOf("Call of Duty", "Scoda"), find("cod"))
+        assertEquals(listOf("Stage Z-Tune"), find("ztune"))
+        assertEquals(listOf("Google Pay"), find("pay"))
+        assertEquals(listOf("Call of Duty", "Calendar"), find("cal"))
+        assertEquals(emptyList<String>(), find("zzz"))
+    }
+
+    @Test fun searchDoesSums() {
+        val sums = mapOf("2+2" to "4", "18% of 2400" to "432", "(45+5)*3" to "150", "200+10%" to "220", "0.1+0.2" to "0.3", "5 x 3" to "15",
+            "1,000/8" to "125", "-3*2" to "-6", "2^10" to "1024", "7-2=" to "5", "500-20%" to "400", "10/4" to "2.5", "2+3*4" to "14")
+        for ((q, a) in sums) assertEquals(q, a, dev.coollauncher.data.Search.answer(q))
+        for (q in listOf("whatsapp", "7-eleven", "2048", "5/0", "2+", "(3", "", "9apps", "b-612", "-5", "1.2.3+1")) assertEquals(q, null, dev.coollauncher.data.Search.answer(q))
+    }
+
+    @Test fun onlyRealNotificationsLightADot() {
+        fun counts(flags: Int = 0, category: String? = null, clearable: Boolean = true, badge: Boolean = true) = dev.coollauncher.media.Waiting.counts(flags, category, clearable, badge)
+        assertEquals(true, counts(category = "msg"))
+        assertEquals(false, counts(flags = android.app.Notification.FLAG_ONGOING_EVENT))
+        assertEquals(false, counts(flags = android.app.Notification.FLAG_GROUP_SUMMARY))
+        assertEquals(false, counts(category = "transport"))
+        assertEquals(false, counts(clearable = false))
+        assertEquals(false, counts(badge = false))
+    }
 }

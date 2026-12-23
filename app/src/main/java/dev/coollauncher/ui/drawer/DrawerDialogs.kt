@@ -47,7 +47,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.coollauncher.data.AppInfo
+import dev.coollauncher.ui.components.LocalWaiting
 import dev.coollauncher.ui.components.NativeIcon
+import dev.coollauncher.ui.components.id
+import dev.coollauncher.ui.components.waitingDot
 import dev.coollauncher.ui.neon.chamfer
 
 /** Hidden apps: opened by long-pressing empty space in the drawer. */
@@ -59,7 +62,7 @@ fun HiddenAppsSheet(apps: List<AppInfo>, onLaunch: (AppInfo) -> Unit, onUnhide: 
             ListItem(
                 leadingContent = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                 headlineContent = { Text("Vault", style = MaterialTheme.typography.headlineSmall) },
-                supportingContent = { Text("Tap to open. Long-press to show it in the drawer again.") },
+                supportingContent = { Text("Tap to open. Hold one for its shortcuts, or to show it in the drawer again.") },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
             if (apps.isEmpty()) {
@@ -76,22 +79,23 @@ fun HiddenAppsSheet(apps: List<AppInfo>, onLaunch: (AppInfo) -> Unit, onUnhide: 
                     modifier = Modifier.heightIn(max = 480.dp),
                 ) {
                     items(apps, key = { it.key }) { app ->
-                        var menu by remember { mutableStateOf(false) }
+                        val menu = rememberAppMenu(app)
                         Box(Modifier.animateItem()) {
                             Column(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(chamfer(10.dp))
-                                    .combinedClickable(onLongClick = { menu = true }, onClick = { onLaunch(app) })
+                                    .combinedClickable(onLongClick = { menu.open() }, onClick = { onLaunch(app) })
                                     .padding(vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                NativeIcon(app, false, Modifier.size(56.dp))
+                                NativeIcon(app, false, Modifier.size(56.dp).waitingDot(app.id in LocalWaiting.current, dev.coollauncher.ui.neon.LocalNeon.current.accent, dev.coollauncher.ui.neon.LocalNeon.current.panelHi))
                                 Spacer(Modifier.height(6.dp))
                                 Text(app.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             }
-                            DropdownMenu(menu, onDismissRequest = { menu = false }, shape = chamfer(10.dp)) {
-                                DropdownMenuItem(text = { Text("Show in drawer") }, onClick = { menu = false; onUnhide(app) })
+                            DropdownMenu(menu.shortcuts != null, onDismissRequest = menu::close, shape = chamfer(10.dp)) {
+                                ShortcutItems(menu)
+                                DropdownMenuItem(text = { Text("Show in drawer") }, onClick = { menu.close(); onUnhide(app) })
                             }
                         }
                     }
