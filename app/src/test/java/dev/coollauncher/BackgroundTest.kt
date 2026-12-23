@@ -108,6 +108,35 @@ class BackgroundTest {
         } finally { dev.coollauncher.ui.neon.onCityClock = null }
     }
 
+    /** Tapping the edge bar ad does its job once; the tab beside it only waves it away. */
+    @Test fun adsActAndCanBeWavedAway() {
+        val fault = dev.coollauncher.ui.neon.EdgeFault.SwitchedOff
+        val done = ArrayList<dev.coollauncher.ui.neon.AdTap>()
+        dev.coollauncher.ui.neon.AdMemory.clear()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            NeonTheme(dev.coollauncher.data.Accent.Acid, dev.coollauncher.ui.neon.NeonMode.Nominal) {
+                Fixtures.Home(music = dev.coollauncher.ui.neon.MusicState.Idle, edge = fault, onAd = { done += it.tap; dev.coollauncher.ui.neon.Ad("READING", "Here it is.", "空", 1, sky = dev.coollauncher.ui.neon.CityWeather.Snow) })
+            }
+        }
+        fun pass(ms: Long) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
+        fun up(text: String) = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        pass(500)
+        assertTrue(up("edge bar offline"))
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("edge bar offline", substring = true)).performTouchInput { down(center); up() }
+        pass(500)
+        assertEquals(listOf(dev.coollauncher.ui.neon.AdTap.EdgeOn), done)
+        assertTrue("the reading did not show", up("reading"))
+        pass(9_000)
+        assertTrue("the reading stayed", !up("reading"))
+        assertTrue("still broken, so it should still say so", up("edge bar offline"))
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Dismiss ad")).performTouchInput { down(center); up() }
+        pass(500)
+        assertTrue("could not be waved away", !up("edge bar offline"))
+        assertEquals(1, done.size)
+        dev.coollauncher.ui.neon.AdMemory.clear()
+    }
+
     @Test fun aGameClosesTheLauncherAndFreesTheCity() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         ctx.getSharedPreferences("launcher", 0).edit().putBoolean("perm_intro_shown", true).commit()

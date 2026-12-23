@@ -1,10 +1,11 @@
 {
-  "versionCode": 36,
-  "versionName": "0.7.4",
-  "sizeBytes": 3047485,
-  "notes": "Pick which apps are games",
+  "versionCode": 37,
+  "versionName": "0.7.5",
+  "sizeBytes": 3080997,
+  "notes": "Edge bar switch, and holograms that do things",
   "changes": [
-    "Ripperdoc, Screen, Your games: every app with a switch. Games Android knows are already on",
-    "Game mode now works for games you play upright, not only sideways"
+    "One tap in Quick Settings turns the edge bar off and on. Add it from Ripperdoc, Edge bar",
+    "Tap holograms for the forecast, air quality, screen time, unused apps, alarms and more. The X waves one away",
+    "The edge strip no longer holds other apps at 120 Hz"
   ]
 }

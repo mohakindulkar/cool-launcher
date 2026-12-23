@@ -139,4 +139,23 @@ class FxScreenshotTest {
             arts.forEachIndexed { i, a -> drawHolo(a, Rect(120f, y, 120f + w, y + a.height), c, 0f, 0f, 1f, caches[i]); y += a.height + 22f }
         }
     }
+
+    /** What tapped holograms turn into, and the ones that only show when something is wrong. */
+    @Test fun readings() = compose.shoot("ads_readings") {
+        val c = dev.coollauncher.ui.neon.LocalNeon.current
+        val now = java.time.LocalDateTime.of(2026, 12, 25, 6, 0)
+        val live = dev.coollauncher.ui.neon.adsFor(Fixtures.phone.copy(tempC = 44f), dev.coollauncher.ui.neon.CityWeather.Rain, 24, now, edge = dev.coollauncher.ui.neon.EdgeFault.SwitchedOff, update = "0.7.6")
+        val all = live.take(3) + live.filter { it.tap in listOf(dev.coollauncher.ui.neon.AdTap.Forecast, dev.coollauncher.ui.neon.AdTap.Alarms) } + listOf(
+            dev.coollauncher.ui.neon.forecastAd(dev.coollauncher.system.Forecast("Partly cloudy", 24, 31, 18, false, "7 PM")),
+            dev.coollauncher.ui.neon.airAd(dev.coollauncher.system.Air(156, 65)),
+            dev.coollauncher.ui.neon.screenTimeAd(18_720_000L, listOf("Call of Duty" to 7_800_000L, "Instagram" to 3_840_000L, "YouTube" to 2_880_000L)),
+        )
+        val arts = all.map { dev.coollauncher.ui.neon.rememberHolo(it, 670f)!! }
+        val caches = arts.map { val l = androidx.compose.ui.graphics.rememberGraphicsLayer(); androidx.compose.runtime.remember(l) { dev.coollauncher.ui.neon.HoloCache(l) } }
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            drawRect(c.bg)
+            var y = 20f
+            arts.forEachIndexed { i, a -> drawHolo(a, Rect(120f, y, 790f, y + a.height), c, 0f, 0f, 1f, caches[i]); y += a.height + 22f }
+        }
+    }
 }

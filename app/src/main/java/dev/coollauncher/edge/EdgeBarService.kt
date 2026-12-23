@@ -145,7 +145,7 @@ class EdgeBarService : Service() {
     private val launchable = HashMap<String, Boolean>()
 
     private val prefs by lazy { getSharedPreferences("launcher", MODE_PRIVATE) }
-    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshHandle() }
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> syncBar() }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -154,7 +154,7 @@ class EdgeBarService : Service() {
             val wasLocked = screenLocked
             screenLocked = when (i.action) {
                 Intent.ACTION_SCREEN_OFF -> true
-                Intent.ACTION_USER_PRESENT -> false
+                Intent.ACTION_USER_PRESENT -> { dev.coollauncher.system.QuietNight.endIfMorning(this@EdgeBarService); false }
                 else -> keyguardLocked()
             }
             refreshHandle()
@@ -205,9 +205,7 @@ class EdgeBarService : Service() {
         wm = getSystemService(WindowManager::class.java)
         owner.start()
         main.postDelayed(refreshTasks, 1200)
-        addPanel()
-        addHandle()
-        addLeftHandle()
+        syncBar()
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
         ContextCompat.registerReceiver(
             this, screenReceiver,
@@ -392,6 +390,26 @@ class EdgeBarService : Service() {
         return Permissions.recentPackages(this, 1).firstOrNull()
     }
 
+    /** The edge windows exist only while the bar is on and no game is; then nothing is drawn over other apps. */
+    private fun syncBar() {
+        if (prefs.getBoolean(EdgeSwitch.ENABLED, true) && !gameActive) {
+            if (handleView == null) { addPanel(); addHandle(); addLeftHandle(); reclaimSoon() }
+        } else removeBar()
+        refreshHandle()
+    }
+
+    private fun removeBar() {
+        main.removeCallbacks(hidePanel)
+        handleView?.let { runCatching { wm.removeView(it) } }
+        leftView?.let { runCatching { wm.removeView(it) } }
+        panelView?.let { it.disposeComposition(); runCatching { wm.removeView(it) } }
+        handleView = null; handleParams = null
+        leftView = null; leftParams = null
+        panelView = null
+        ui.active = false
+        ui.items = emptyList()
+    }
+
     /** Removes every window this service owns and frees what it can, until the game ends. */
     private fun enterGameMode(pkg: String) {
         gameActive = true
@@ -399,14 +417,7 @@ class EdgeBarService : Service() {
         main.removeCallbacks(hidePanel)
         main.removeCallbacks(unlockWatch)
         removeFx()
-        handleView?.let { runCatching { wm.removeView(it) } }
-        leftView?.let { runCatching { wm.removeView(it) } }
-        panelView?.let { (it as? ComposeView)?.disposeComposition(); runCatching { wm.removeView(it) } }
-        handleView = null; handleParams = null
-        leftView = null; leftParams = null
-        panelView = null
-        ui.active = false
-        ui.items = emptyList()
+        removeBar()
         iconCache.clear()
         labelCache.clear()
         launchable.clear()
@@ -425,9 +436,7 @@ class EdgeBarService : Service() {
         displays?.registerDisplayListener(displayListener, main)
         GameMode.set(false, null)
         EdgeLog.add(this, "Game mode off")
-        addPanel()
-        addHandle()
-        addLeftHandle()
+        syncBar()
         reclaimSoon()
     }
 
@@ -611,7 +620,7 @@ class EdgeBarService : Service() {
         ).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            HighRefresh.bestModeId(this@EdgeBarService)?.let { preferredDisplayModeId = it }
+            // No refresh rate here: this window sits over every app, and would hold the screen at 120 Hz.
         }
         val view = HandleView(this, fromLeft = false)
         handleView = view

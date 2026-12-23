@@ -10,6 +10,12 @@ import kotlin.math.roundToInt
 
 data class WeatherNow(val condition: String, val tempC: Int, val fetchedAt: Long, val place: String = "")
 
+/** The hours ahead. [rainAt] is when rain is likely to start, or to stop if it's [wet] now; null if neither is in sight. */
+data class Forecast(val condition: String, val tempC: Int, val high: Int, val low: Int, val wet: Boolean, val rainAt: String?)
+
+/** US air quality index and fine dust in µg/m³. */
+data class Air(val aqi: Int, val pm25: Int)
+
 /** A place picked from the search, e.g. "Shibuya, Tokyo, Japan". */
 data class Place(val name: String, val detail: String, val lat: Double, val lon: Double) {
     fun encode() = "${name.replace('|', ' ')}|$lat|$lon"
@@ -77,6 +83,43 @@ object Weather {
             }.getOrElse { cache?.takeIf { cacheFor == key } }
         }
     }
+
+    /** The next twelve hours, fetched only when asked for. */
+    suspend fun forecast(place: Place): Forecast? = withContext(Dispatchers.IO) {
+        runCatching {
+            parseForecast(get("https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&current=temperature_2m,weather_code,is_day&hourly=precipitation_probability&daily=temperature_2m_max,temperature_2m_min&forecast_hours=12&forecast_days=2&timezone=auto"))
+        }.getOrNull()
+    }
+
+    internal fun parseForecast(json: JSONObject): Forecast {
+        val cur = json.getJSONObject("current")
+        val code = cur.optInt("weather_code")
+        val wet = code in 51..67 || code in 80..82 || code >= 95
+        val hourly = json.getJSONObject("hourly")
+        val times = hourly.getJSONArray("time")
+        val odds = hourly.getJSONArray("precipitation_probability")
+        val turn = (0 until times.length()).firstOrNull { !odds.isNull(it) && if (wet) odds.getInt(it) < 40 else odds.getInt(it) >= 50 }
+        val daily = json.getJSONObject("daily")
+        return Forecast(
+            describe(code, cur.optInt("is_day", 1) == 1), cur.getDouble("temperature_2m").roundToInt(),
+            daily.getJSONArray("temperature_2m_max").getDouble(0).roundToInt(), daily.getJSONArray("temperature_2m_min").getDouble(0).roundToInt(),
+            wet, turn?.let { clock(times.getString(it)) },
+        )
+    }
+
+    /** "2026-12-23T18:00" as "6 PM". */
+    private fun clock(iso: String): String {
+        val h = iso.substringAfter('T').substringBefore(':').toInt()
+        return "${if (h % 12 == 0) 12 else h % 12} ${if (h < 12) "AM" else "PM"}"
+    }
+
+    suspend fun air(place: Place): Air? = withContext(Dispatchers.IO) {
+        runCatching {
+            parseAir(get("https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${place.lat}&longitude=${place.lon}&current=us_aqi,pm2_5"))
+        }.getOrNull()
+    }
+
+    internal fun parseAir(json: JSONObject): Air = json.getJSONObject("current").let { Air(it.getInt("us_aqi"), it.getDouble("pm2_5").roundToInt()) }
 
     /** WMO weather codes, in plain words. */
     fun describe(code: Int, day: Boolean): String = when (code) {

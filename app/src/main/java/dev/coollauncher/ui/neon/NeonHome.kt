@@ -62,6 +62,12 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Job
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.sp
 import dev.coollauncher.data.AppInfo
 import dev.coollauncher.data.Backdrop
@@ -117,7 +123,11 @@ fun NeonHome(
     ramPurging: Boolean = false,
     ramMessage: String? = null,
     onClearRam: (() -> Unit)? = null,
-    onBatterySaver: () -> Unit = {},
+    /** Does what a tapped ad sells. An ad in return is shown in its place for a few seconds. */
+    onAd: suspend (Ad) -> Ad? = { null },
+    edge: EdgeFault? = null,
+    /** Version of a waiting update. */
+    update: String? = null,
     shift: () -> Float = { 0f },
     rise: () -> Float = { 0f },
     /** Rain, traffic and gauge faults run only while this is true. */
@@ -146,11 +156,13 @@ fun NeonHome(
         val phase = skyPhase(now.hour, c.mode)
         val district = districtAt(now)
         val sky = if (style.realWeather) cityWeather(weather?.condition) else cityWeatherAt(now)
+        // What a tapped ad shows for a few seconds; the forecast also borrows the sky.
+        var readout by remember { mutableStateOf<Ad?>(null) }
         val cityOn = style.backdrop == Backdrop.City
         val spec = if (!cityOn || crest == 0) null else CitySpec(
             w, h, crest.coerceIn((h * 0.30f).toInt(), (h * 0.56f).toInt()), density.density,
             battery = if (phone.battery < 10) phone.battery else phone.battery / 4 * 4,
-            phase = phase, weather = sky, colors = c, district = district,
+            phase = phase, weather = readout?.sky ?: sky, colors = c, district = district,
         )
         val art = rememberCity(spec, inlineCity)
         val clock = rememberCityClock(alive && cityOn && !phone.critical, phone.strain == Strain.Eased, bootKey to ramPurging)
@@ -191,14 +203,35 @@ fun NeonHome(
         }
 
         // The billboard changes with the clock's own glitch, every 20 seconds, so the screen
-        // twitches once, not twice. Tapping skips the ad, or fixes what it's selling.
+        // twitches once, not twice. Tapping a joke skips it; the others do what they say.
         val song = (music as? MusicState.Playing)?.now?.takeIf { it.isPlaying }?.title
-        val ads = remember(phone.battery < 15, phone.hot, phone.charging, phone.battery >= 100, phone.ramFraction > 0.80f, sky, weather?.tempC, now.hour, song) {
-            adsFor(phone, sky, weather?.tempC, now, district, song)
+        val ads = remember(phone.battery < 15, phone.hot, phone.strain == Strain.Stopped, phone.charging, phone.battery >= 100, phone.ramFraction > 0.80f, sky, weather?.tempC, now.hour, song, edge, update) {
+            adsFor(phone, sky, weather?.tempC, now, district, song, edge, update).partition { it.urgent }
         }
         var skipped by remember(ads) { mutableIntStateOf(0) }
-        val urgent = ads.first().tap != AdTap.Next
-        val ad = if (!cityOn || !style.ads) null else if (urgent && skipped == 0) ads.first() else ads[(glitchTick(now) + skipped).mod(ads.size)]
+        val ad = if (!cityOn || !style.ads) null else readout ?: ads.first.firstOrNull { !AdMemory.isQuiet(it.tap) } ?: ads.second[(glitchTick(now) + skipped).mod(ads.second.size)]
+        val adScope = rememberCoroutineScope()
+        var adJob by remember { mutableStateOf<Job?>(null) }
+        val shownSky by rememberUpdatedState(art?.spec?.weather)
+        val runAd by rememberUpdatedState(onAd)
+        fun tap(a: Ad) {
+            adJob?.cancel()
+            if (readout != null) { readout = null; skipped++; return }
+            if (a.tap == AdTap.Next) { skipped++; return }
+            // Handled: give it time to take effect before nagging again.
+            if (a.urgent) AdMemory.quiet(a.tap, if (a.tap == AdTap.EdgeOn) 0 else 10)
+            adJob = adScope.launch {
+                try {
+                    readout = waiting(a.tap)
+                    val r = if (a.tap == AdTap.ClearRam || a.tap == AdTap.CoolDown) { onClearRam?.invoke(); null } else runAd(a)
+                    readout = r
+                    if (r != null) {
+                        // Five seconds of the real sky, counted from when it has been painted.
+                        if (r.sky != null) { withTimeoutOrNull(3_000) { snapshotFlow { shownSky }.first { it == r.sky } }; delay(5_000) } else delay(8_000)
+                    }
+                } finally { readout = null; skipped++ }
+            }
+        }
         val holo = rememberHolo(ad, w * 0.62f)
         val at = if (holo == null || spec == null) Rect.Zero else {
             // Only where it fits between the clock and the rooftops. Taller clocks leave no room.
@@ -212,11 +245,16 @@ fun NeonHome(
             Modifier
                 .offset { IntOffset(at.left.roundToInt(), at.top.roundToInt()) }
                 .size(with(density) { at.width.toDp() }, with(density) { at.height.toDp() })
-                .clickable(remember { MutableInteractionSource() }, null, onClickLabel = when (ad.tap) { AdTap.ClearRam -> "Clear RAM"; AdTap.BatterySaver -> "Battery saver"; AdTap.Next -> "Next ad" }) {
-                    when (ad.tap) { AdTap.ClearRam -> onClearRam?.invoke(); AdTap.BatterySaver -> onBatterySaver(); AdTap.Next -> Unit }
-                    skipped++
-                }
+                .clickable(remember { MutableInteractionSource() }, null, onClickLabel = ad.tap.label) { tap(ad) }
                 .semantics { contentDescription = "Billboard. ${ad.head.lowercase()}. ${ad.body}" },
+        )
+        // A finger-sized target around the small tab.
+        if (ad != null && at != Rect.Zero && ad.tap != AdTap.Next) Box(
+            Modifier
+                .offset { IntOffset(at.right.roundToInt(), (at.top - 9.dp.toPx()).roundToInt()) }
+                .size(44.dp)
+                .clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Dismiss") { if (ad.urgent) AdMemory.quiet(ad.tap, 60); skipped++ }
+                .semantics { contentDescription = "Dismiss ad" },
         )
 
         Column(

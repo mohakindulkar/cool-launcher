@@ -70,7 +70,7 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
     ) { SystemActions.openMediaAccessSettings(context) },
     PermissionItem(
         "Usage access",
-        "Special app access. Lets the edge bar list your recent apps when Shizuku is off.",
+        "Special app access. Lets the edge bar list your recent apps when Shizuku is off, game mode notice upright games, and holograms show your screen time and unused apps.",
         Need.Recommended, Permissions.hasUsageAccess(context),
     ) { Permissions.openUsageAccess(context) },
     PermissionItem(

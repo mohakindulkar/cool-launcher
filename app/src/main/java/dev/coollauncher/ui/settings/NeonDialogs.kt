@@ -122,10 +122,24 @@ fun GameAppsSheet(apps: List<AppInfo>, games: Set<String>, onGame: (pkg: String,
     AppRow(app, Modifier.clip(dev.coollauncher.ui.neon.chamfer(8.dp)).toggleable(on, role = Role.Switch) { onGame(pkg, it) }) { Breaker(on) }
 }
 
+/** Apps not opened in a month, each with a way out. [last] is when each was last used, 0 if never seen. */
 @Composable
-private fun AppRow(app: AppInfo, modifier: Modifier = Modifier, end: (@Composable () -> Unit)? = null) = ListItem(
+fun UnusedAppsSheet(apps: List<AppInfo>, last: Map<String, Long>, onUninstall: (AppInfo) -> Unit, onDismiss: () -> Unit) = AppsSheet(
+    "Own less",
+    "You installed these and haven't opened them in a month. Some work without being opened, like widgets, so check before you remove one. Android asks again first.",
+    apps, first = emptySet(), onDismiss = onDismiss, search = false,
+) { app, pkg ->
+    val at = last[pkg] ?: 0L
+    AppRow(app, under = if (at == 0L) "No use on record" else ((System.currentTimeMillis() - at) / 86_400_000L).let { d -> if (d < 60) "Last used $d days ago" else "Last used ${d / 30} months ago" }) {
+        Act("Uninstall") { onUninstall(app) }
+    }
+}
+
+@Composable
+private fun AppRow(app: AppInfo, modifier: Modifier = Modifier, under: String? = null, end: (@Composable () -> Unit)? = null) = ListItem(
     leadingContent = { dev.coollauncher.ui.components.NativeIcon(app, false, Modifier.size(34.dp)) },
     headlineContent = { Text(app.label) },
+    supportingContent = if (under == null) null else ({ Text(under) }),
     trailingContent = end,
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     modifier = modifier,
@@ -139,6 +153,7 @@ private fun AppsSheet(
     apps: List<AppInfo>,
     first: Set<String>,
     onDismiss: () -> Unit,
+    search: Boolean = true,
     row: @Composable (app: AppInfo, pkg: String) -> Unit,
 ) {
     var filter by remember { mutableStateOf("") }
@@ -156,7 +171,7 @@ private fun AppsSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(8.dp),
             )
-            OutlinedTextField(
+            if (search) OutlinedTextField(
                 value = filter,
                 onValueChange = { filter = it },
                 singleLine = true,

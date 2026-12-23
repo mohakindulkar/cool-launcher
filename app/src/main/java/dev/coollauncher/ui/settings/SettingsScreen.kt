@@ -113,6 +113,7 @@ data class SettingsState(
     val edgeLog: List<String> = emptyList(),
     val unlockFx: UnlockFx = UnlockFx.Full,
     val gameMode: Boolean = true,
+    val foodApp: String = "",
     val doubleTapSleep: Boolean = true,
 )
 
@@ -151,6 +152,8 @@ class SettingsActions(
     val onPreviewUnlockFx: () -> Unit = {},
     val onGameMode: (Boolean) -> Unit = {},
     val onGameApps: () -> Unit = {},
+    val onFoodApp: () -> Unit = {},
+    val onAddTile: () -> Unit = {},
     val onDoubleTapSleep: (Boolean) -> Unit = {},
 )
 
@@ -237,7 +240,8 @@ private fun LookTab(state: SettingsState, actions: SettingsActions) {
         Hint("The view moves to another of its four districts every hour. Your phone runs it: battery lights the windows and the landmark's column, and memory in use is the traffic.")
         Toggle("Real weather", "The sky matches the weather outside. Off, the city makes its own and changes it every 15 minutes: rain, storms, smog, snow, and cherry blossom in Lantern Row.", state.realWeather, actions.onRealWeather)
         Toggle("City motion", motionText(state.phone), state.cityMotion, actions.onCityMotion)
-        Toggle("Targeted ads", "A hologram that reads your gauges and sells you the problem. Tap it for the next one; the low battery and full memory ones open battery saver and clear RAM. Needs the room the Skyline clock leaves. Nothing leaves your phone.", state.ads, actions.onAds)
+        Toggle("Targeted ads", "A hologram that reads your phone and sells you the problem. The ones with an ✕ do something when you tap them: forecast, air quality, screen time, unused apps, alarms, a full memory. Tap the rest for the next one. Needs the room the Skyline clock leaves.", state.ads, actions.onAds)
+        if (state.ads) Item("Food app", state.foodApp.ifBlank { "What EAT SOMETHING opens. Not chosen yet." }) { Act(if (state.foodApp.isBlank()) "Choose" else "Change", onClick = actions.onFoodApp) }
     } else {
         Item("Wallpaper", "Pick a picture for behind the clock.") { Act("Choose", onClick = actions.onWallpaper) }
     }
@@ -325,6 +329,7 @@ private fun EdgeTab(state: SettingsState, actions: SettingsActions) {
     Hint("A thin strip on the screen edge, in every app. Slide up on it to go back through recent apps, down for home, inward for back. Hold for recents.")
     Toggle("Right edge strip", "Turns itself off in landscape, so games get the whole screen.", state.edgeEnabled, actions.onEdgeEnabled)
     Toggle("Left edge strip", "A second strip that works the same way.", state.edgeBackLeft, actions.onEdgeBackLeft)
+    Item("Quick Settings switch", "Turns the edge bar off and on with one tap. Turn it off when a site or app can't ask for the camera or another permission: Android blocks that while anything is drawn on top.") { Act("Add", onClick = actions.onAddTile) }
     Label("Handle")
     Choice(EdgeHandle.entries, state.edgeHandle, { it.label }, actions.onEdgeHandle)
 

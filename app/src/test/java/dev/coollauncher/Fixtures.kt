@@ -110,12 +110,14 @@ object Fixtures {
         shift: Float = 0f,
         alive: Boolean = false,
         ownWeather: Boolean = false,
+        edge: dev.coollauncher.ui.neon.EdgeFault? = null,
+        onAd: suspend (dev.coollauncher.ui.neon.Ad) -> dev.coollauncher.ui.neon.Ad? = { null },
     ) = NeonHome(
         style = style.copy(realWeather = !ownWeather), onFace = {}, music = music, bars = AudioBars(28),
         musicCallbacks = MusicCallbacks({}, {}, {}, {}, {}, {}, {}),
         favorites = homeApps, onLaunch = { _, _ -> }, onRemoveFavorite = {}, onAppInfo = {},
         bootKey = 0, phone = phone, weather = weather, hasPlace = weather != null, ramPurging = purging,
-        shift = { shift }, alive = alive, inlineCity = true, now = now,
+        shift = { shift }, alive = alive, inlineCity = true, now = now, edge = edge, onAd = onAd,
     )
 }
 

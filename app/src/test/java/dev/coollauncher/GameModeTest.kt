@@ -103,6 +103,40 @@ class GameModeTest {
         assertFalse("an ordinary app started game mode", GameMode.active.value)
     }
 
+    /** What Android sees drawn over other apps: nothing at all once the switch is off. */
+    @Test fun theSwitchTakesEveryEdgeWindowAway() {
+        fun windows(): List<android.view.WindowManager.LayoutParams> = org.robolectric.util.ReflectionHelpers.getField(
+            Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null), "mParams")
+        val before = windows().size
+        assertTrue("no edge windows to begin with", before >= 3)
+        // The strips sit over every app, so they mustn't pin the refresh rate.
+        assertTrue(windows().filter { it.width > 0 }.all { it.preferredDisplayModeId == 0 })
+        dev.coollauncher.edge.EdgeSwitch.set(ctx, false); pass(1)
+        assertEquals(before - 3, windows().size)
+        open("tagged.game"); pass(2); home()
+        assertEquals("a game brought the bar back", before - 3, windows().size)
+        dev.coollauncher.edge.EdgeSwitch.set(ctx, true); pass(1)
+        assertEquals(before, windows().size)
+    }
+
+    @Test fun quietNightEndsInTheMorningOnly() {
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        shadowOf(nm).setNotificationPolicyAccessGranted(true)
+        nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALL)
+        val night = java.time.LocalDateTime.of(2026, 12, 24, 1, 30)
+        fun ms(t: java.time.LocalDateTime) = t.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val q = dev.coollauncher.system.QuietNight
+        assertTrue(q.start(ctx, night))
+        q.endIfMorning(ctx, ms(night.plusHours(2)))
+        assertEquals(android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+        q.endIfMorning(ctx, ms(night.plusHours(6)))
+        assertEquals(android.app.NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
+        // Already quiet by hand: it stays that way.
+        nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        q.start(ctx, night); q.endIfMorning(ctx, ms(night.plusHours(6)))
+        assertEquals(android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+    }
+
     @Test fun sidewaysFollowsTheRules() {
         for ((pkg, key, want) in listOf(Triple("tagged.game", null, true), Triple("tagged.game", GameMode.OFF, false), Triple("untagged.game", null, false), Triple("untagged.game", GameMode.ON, true))) {
             prefs.edit().clear().commit()

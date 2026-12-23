@@ -1,6 +1,7 @@
 package dev.coollauncher.ui.neon
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -28,7 +29,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.coollauncher.system.Air
+import dev.coollauncher.system.Forecast
 import dev.coollauncher.system.PhoneState
+import dev.coollauncher.system.Strain
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import java.time.DayOfWeek
@@ -36,8 +40,16 @@ import java.time.LocalDateTime
 import kotlin.math.ceil
 import kotlin.random.Random
 
-/** What tapping an ad does. Most just skip to the next one; some fix the thing they're selling. */
-enum class AdTap { Next, ClearRam, BatterySaver }
+/** What tapping an ad does. The jokes skip to the next one; the rest do what they say. */
+enum class AdTap(val label: String) {
+    Next("Next ad"), ClearRam("Clear RAM"), BatterySaver("Battery saver"), CoolDown("Stop background apps"),
+    EdgeOn("Turn the edge bar on"), Shizuku("Open Shizuku"), Update("Install the update"),
+    Forecast("Weather forecast"), Air("Air quality"), ScreenTime("Screen time today"), Unused("Apps you don't use"),
+    Sleep("Do Not Disturb and screen off"), Alarms("Alarms"), Food("Order food"), NextSong("Next song"),
+}
+
+/** Why the edge bar isn't answering. */
+enum class EdgeFault { SwitchedOff, NoShizuku }
 
 /** Who's shouting at you. Each has its own mark, and some hang their sign the other way round. */
 enum class Brand(val label: String, val mark: Mark, val flip: Boolean = false) {
@@ -49,56 +61,115 @@ enum class Brand(val label: String, val mark: Mark, val flip: Boolean = false) {
 enum class Mark { Eye, Cross, Bolt, Bowl, Coin, Heart, Warning, Chip }
 
 /** One hologram ad. [hue] picks a sign colour; [side] is the vertical kanji. */
-data class Ad(val head: String, val body: String, val side: String, val hue: Int, val tap: AdTap = AdTap.Next, val brand: Brand = Brand.Null)
+data class Ad(val head: String, val body: String, val side: String, val hue: Int, val tap: AdTap = AdTap.Next, val brand: Brand = Brand.Null,
+    /** Something needs you: it stays up until it's fixed or waved away. */
+    val urgent: Boolean = false,
+    /** A reading that also shows the city under this sky. */
+    val sky: CityWeather? = null,
+)
+
+/** When each urgent ad may come back after you've dealt with it. Outlives the home screen, which game mode closes. */
+object AdMemory {
+    private val until = mutableStateMapOf<AdTap, Long>()
+    fun quiet(tap: AdTap, minutes: Int) { until[tap] = System.currentTimeMillis() + minutes * 60_000L }
+    fun isQuiet(tap: AdTap) = (until[tap] ?: 0L) > System.currentTimeMillis()
+    fun clear() = until.clear()
+}
+
+// What a tapped hologram turns into.
+
+internal fun waiting(tap: AdTap): Ad? = when (tap) {
+    AdTap.Forecast -> Ad("LOOKING UP", "Hold still.", "空", 9, brand = Brand.Civic)
+    AdTap.Air -> Ad("SNIFFING", "Hold your breath.", "空気", 2, brand = Brand.Mercy)
+    AdTap.ScreenTime -> Ad("COUNTING", "Don't blink.", "監視", 9)
+    AdTap.Update -> Ad("HOLD STILL", "Installing. The lights will go out for a second.", "手術", 5, brand = Brand.Overclock)
+    else -> null
+}
+
+fun forecastAd(f: Forecast?): Ad {
+    if (f == null) return Ad("NO SIGNAL", "Couldn't reach the weather. Try again in a bit.", "圏外", 13, brand = Brand.Civic)
+    val rain = when {
+        f.wet && f.rainAt != null -> "Easing off around ${f.rainAt}."
+        f.wet -> "Rain for the next 12 hours."
+        f.rainAt != null -> "Rain likely around ${f.rainAt}."
+        else -> "No rain for 12 hours."
+    }
+    return Ad("${f.tempC}° ${f.condition.uppercase()}", "$rain High ${f.high}°, low ${f.low}°.", "天気", 9, brand = Brand.Civic, sky = cityWeather(f.condition))
+}
+
+fun airAd(a: Air?): Ad {
+    if (a == null) return Ad("NO SIGNAL", "Couldn't reach the air sensors. Try again in a bit.", "圏外", 13, brand = Brand.Mercy)
+    val (word, hue) = when {
+        a.aqi <= 50 -> "Good. Breathe all you like." to 7
+        a.aqi <= 100 -> "Moderate. Fine for most lungs." to 5
+        a.aqi <= 150 -> "Bad for sensitive lungs." to 3
+        a.aqi <= 200 -> "Unhealthy. Wear a mask outside." to 3
+        a.aqi <= 300 -> "Very unhealthy. Stay indoors." to 1
+        else -> "Hazardous. Shut the windows." to 1
+    }
+    return Ad("AQI ${a.aqi}", "$word PM2.5: ${a.pm25}.", "空気", hue, brand = Brand.Mercy)
+}
+
+/** [top] is app names with their time, longest first. */
+fun screenTimeAd(totalMs: Long, top: List<Pair<String, Long>>): Ad =
+    if (totalMs < 60_000L) Ad("NOTHING YET", "Not a minute on screen today. We're worried.", "監視", 9)
+    else Ad("${span(totalMs).uppercase()} TODAY", top.joinToString(", ") { (n, ms) -> "$n ${span(ms)}" } + ".", "監視", 9)
+
+private fun span(ms: Long): String { val m = ms / 60_000L; return if (m < 60) "${m}m" else "${m / 60}h ${m % 60}m" }
+
 
 /**
  * The billboard is a targeted ad: it reads your phone the way everything in this town does.
  * Whatever is wrong right now comes first, then the moment, the sky and the street you're on,
  * then the usual noise. Nothing leaves the phone; it only looks at what home already shows.
  */
-fun adsFor(phone: PhoneState, weather: CityWeather, tempC: Int?, now: LocalDateTime, district: District = District.Core, song: String? = null): List<Ad> {
+fun adsFor(phone: PhoneState, weather: CityWeather, tempC: Int?, now: LocalDateTime, district: District = District.Core, song: String? = null, edge: EdgeFault? = null, update: String? = null): List<Ad> {
     val hour = now.hour
     val night = hour >= 20 || hour < 5
     val first = buildList {
-        if (phone.battery < 15 && !phone.charging) add(Ad("RUNNING ON FUMES", "Tap for battery saver.", "電力", 6, AdTap.BatterySaver, Brand.Lastlight))
-        if (phone.hot) add(Ad("YOU ARE OVERHEATING", "Put the phone down. Coolant sold separately.", "冷却", 9, brand = Brand.Overclock))
-        if (phone.ramFraction > 0.80f) add(Ad("MEMORY FULL", "Tap to forget everything.", "記憶", 1, AdTap.ClearRam))
+        if (phone.battery < 15 && !phone.charging) add(Ad("RUNNING ON FUMES", "Tap for battery saver.", "電力", 6, AdTap.BatterySaver, Brand.Lastlight, urgent = true))
+        if (phone.hot || phone.strain == Strain.Stopped) add(Ad("RUNNING TOO HOT", "Tap to shut background apps down.", "冷却", 9, AdTap.CoolDown, Brand.Overclock, urgent = true))
+        if (edge == EdgeFault.SwitchedOff) add(Ad("EDGE BAR OFFLINE", "Tap to plug it back in.", "切断", 3, AdTap.EdgeOn, Brand.Overclock, urgent = true))
+        if (edge == EdgeFault.NoShizuku) add(Ad("EDGE BAR OFFLINE", "Shizuku has stopped. Tap to open it.", "切断", 3, AdTap.Shizuku, Brand.Overclock, urgent = true))
+        if (phone.ramFraction > 0.80f) add(Ad("MEMORY FULL", "Tap to forget everything.", "記憶", 1, AdTap.ClearRam, urgent = true))
+        if (update != null) add(Ad("NEW CHROME IN STOCK", "Version $update. Tap to install.", "入荷", 5, AdTap.Update, Brand.Overclock, urgent = true))
     }
     val rest = buildList {
         if (phone.charging) add(if (phone.battery >= 100) Ad("FULL. NOW LEAVE.", "Every extra minute is billed.", "満電", 2, brand = Brand.Lastlight) else Ad("DRINK UP", "Grid power, metered by the breath.", "充電", 2, brand = Brand.Lastlight))
         else if (phone.battery in 15..35) add(Ad("LIVING ON THE EDGE", "${phone.battery}% left. We admire that. We also sell chargers.", "残量", 3, brand = Brand.Lastlight))
-        if (!phone.hot && phone.battery >= 50) add(Ad("ONE MORE MATCH", if (night) "You said that an hour ago." else "Charged, cool and out of excuses.", "対戦", 5, brand = Brand.Overclock))
-        if (!song.isNullOrBlank()) add(Ad("STOP HUMMING", "$song is licensed. So is humming.", "音楽", 4))
+        if (!song.isNullOrBlank()) add(Ad("STOP HUMMING", "$song is licensed. Tap for the next one.", "音楽", 4, AdTap.NextSong))
         when (weather) {
-            CityWeather.Rain -> { add(Ad("ACID RAIN", "Umbrella ¥900. New skin ¥90,000.", "酸性雨", 9, brand = Brand.Mercy)); add(Ad("DON'T LOOK UP", "Rainwater voids the warranty on your eyes.", "雨", 6, brand = Brand.Civic)) }
+            CityWeather.Rain -> { add(Ad("ACID RAIN", "Umbrella ¥900. New skin ¥90,000.", "酸性雨", 9, brand = Brand.Mercy)) }
             CityWeather.Storm -> { add(Ad("STAY INDOORS", "The lightning is not covered by your plan.", "雷雨", 9, brand = Brand.Civic)); add(Ad("FREE LIGHTNING", "First strike is on us.", "落雷", 5, brand = Brand.Lastlight)) }
-            CityWeather.Fog -> { add(Ad("BREATHE LESS", "Clean air, by subscription.", "空気", 2, brand = Brand.Mercy)); add(Ad("CAN'T SEE THE SMOG?", "That's the smog.", "煙霧", 10, brand = Brand.Civic)) }
+            CityWeather.Fog -> { add(Ad("CAN'T SEE THE SMOG?", "That's the smog.", "煙霧", 10, brand = Brand.Civic)) }
             CityWeather.Snow -> { add(Ad("IT'S NOT SNOW", "Keep your mouth closed.", "灰", 13, brand = Brand.Civic)); add(Ad("RENT A FIRE", "¥200 a minute. Warmth is extra.", "暖炉", 3, brand = Brand.Tender)) }
             CityWeather.Sakura -> { add(Ad("PETALS ARE LITTER", "Fines from ¥500 each.", "花見", 1, brand = Brand.Civic)); add(Ad("BLOSSOM SEASON", "Real trees. Viewing by the second.", "桜", 14)); add(Ad("SAKURA RAMEN", "Limited edition. Mostly bark.", "桜麺", 1, brand = Brand.Slurp)) }
             CityWeather.Clear -> add(if (night) Ad("STARS, SPONSORED", "Tonight's sky is brought to you by us.", "星空", 12) else Ad("SUN'S OUT", "Shade rates now apply.", "快晴", 5, brand = Brand.Tender))
             else -> Unit
         }
+        add(Ad("DON'T LOOK UP!", "Tap for the real sky.", "空", 6, AdTap.Forecast, Brand.Civic))
+        add(Ad("BREATHE LESS", "Tap to test the air outside.", "空気", 2, AdTap.Air, Brand.Mercy))
         if (tempC != null && tempC >= 36) add(Ad("${tempC}° AND RISING", "Shade is a premium feature.", "猛暑", 3, brand = Brand.Mercy))
         when (district) {
             District.Core -> { add(Ad("TRUST THE TOWER", "We can see your house from here.", "信用", 0)); add(Ad("SMILE FOR PAYROLL", "Frowning is deducted.", "笑顔", 1)) }
             District.Docks -> { add(Ad("FELL OFF A SHIP", "Genuine parts. Don't ask whose.", "密輸", 3, brand = Brand.Overclock)); add(Ad("DO NOT SWIM", "Something in the harbour already does.", "遊泳禁止", 8, brand = Brand.Civic)) }
             District.Stacks -> { add(Ad("ROOM WITH A VIEW", "Of another room. ¥70,000 a month.", "貸間", 7, brand = Brand.Tender)); add(Ad("LIFT OUT OF ORDER", "Since the last mayor. Floor 90 sends its love.", "故障", 3, brand = Brand.Civic)) }
-            District.Lantern -> { add(Ad("THE HOUSE IS KIND", "It lets you win until payday.", "賭博", 8, brand = Brand.Tender)); add(Ad("HONEST NOODLES", "Never ask about the broth.", "拉麺", 0, brand = Brand.Slurp)) }
+            District.Lantern -> { add(Ad("LUCKY LANTERNS", "Luck expires at midnight.", "提灯", 8, brand = Brand.Tender)); add(Ad("HONEST NOODLES", "Never ask about the broth.", "拉麺", 0, brand = Brand.Slurp)) }
         }
-        if (hour < 5) add(Ad("SLEEP IS FOR THE INSURED", "Shift starts in ${6 - hour} hours.", "不眠", 1, brand = Brand.Mercy))
-        if (hour in 5..9) add(Ad("RISE. GRIND. REPAY.", "Your debt woke up before you.", "労働", 0, brand = Brand.Tender))
-        if (hour in 12..14 || hour in 19..21) add(Ad("EAT SOMETHING", "Slurp. Now with noodles.", "食事", 3, brand = Brand.Slurp))
+        if (hour < 5) add(Ad("SLEEP IS FOR THE INSURED", "Shift starts in ${6 - hour} hours. Tap for lights out.", "不眠", 1, AdTap.Sleep, Brand.Mercy))
+        if (hour in 5..9) add(Ad("RISE. GRIND. REPAY.", "Your debt is already up. Tap for alarms.", "労働", 0, AdTap.Alarms, Brand.Tender))
+        if (hour in 12..14 || hour in 19..21) add(Ad("EAT SOMETHING", "Slurp. Tap to order.", "食事", 3, AdTap.Food, Brand.Slurp))
         val day = now.dayOfWeek
         if (day == DayOfWeek.MONDAY && hour < 12) add(Ad("MONDAY, AGAIN", "Ask your doctor if quitting is right for you.", "月曜", 13, brand = Brand.Mercy))
         if (day == DayOfWeek.FRIDAY && hour >= 16) add(Ad("IT'S FRIDAY", "Your weekend starts after this ad.", "金曜", 1, brand = Brand.Heartline))
         if (now.monthValue == 12 && now.dayOfMonth >= 30 || now.dayOfYear <= 2) add(Ad("NEW YEAR, SAME DEBT", "Resolutions from 9.9% a month.", "新年", 5, brand = Brand.Tender))
         add(Ad("UPGRADE YOUR EYES", "First month free. Then we take them back.", "義眼", 1, brand = Brand.Mercy))
-        add(Ad("OWN NOTHING", "Hands to rent, ¥40 a day.", "賃貸", 1))
+        add(Ad("OWN NOTHING", "Tap for the apps you never open.", "賃貸", 1, AdTap.Unused))
         add(Ad("YOUR DATA MISSES YOU", "It's happier with us.", "電脳", 9))
-        add(Ad("SOMEONE LIKES YOU", "Pay ¥300 to learn it's a bot.", "恋愛", 1, brand = Brand.Heartline))
+        add(Ad("BORN AT 60 HZ?", "We can fix that. Bring cash.", "残像", 5, brand = Brand.Overclock))
         add(Ad("DREAM WITH ADS", "Skip them for ¥90 a night.", "夢", 4))
         add(Ad("WE BUY BIRTHDAYS", "Your memories, our cash. Slight scarring.", "思い出", 14, brand = Brand.Tender))
-        add(Ad("YOU BLINKED", "That's one ad you owe us.", "監視", 9))
+        add(Ad("YOU BLINKED", "Tap to see where today went.", "監視", 9, AdTap.ScreenTime))
     }
     // A new running order every hour, so the same ad doesn't always follow the same one.
     return first + rest.shuffled(Random(now.dayOfYear * 24 + hour))
@@ -125,6 +196,9 @@ fun rememberHolo(ad: Ad?, widthPx: Float): HoloArt? {
     }
 }
 
+/** Side of the tab that waves an ad away, in dp. */
+internal const val HOLO_TAB = 26
+
 /** The ad as one finished picture, redrawn only when it changes instead of 30 times a second. */
 class HoloCache(val layer: GraphicsLayer) { internal var key: Any? = null }
 
@@ -137,6 +211,18 @@ fun DrawScope.drawHolo(a: HoloArt, r: Rect, c: NeonColors, t: Float, glitch: Flo
     val col = c.sign(a.ad.hue)
     val u = 1.dp.toPx()
     val lum = c.bloom * power
+
+    // Ads that do something when tapped get a tab at the side to wave them away with.
+    if (a.ad.tap != AdTap.Next) {
+        val s = HOLO_TAB.dp.toPx()
+        val tab = Path().apply { moveTo(r.right, r.top); lineTo(r.right + s, r.top); lineTo(r.right + s, r.top + s * 0.66f); lineTo(r.right + s * 0.66f, r.top + s); lineTo(r.right, r.top + s); close() }
+        drawPath(tab, c.bg.copy(alpha = 0.72f))
+        drawPath(tab, col.copy(alpha = 0.34f * lum))
+        val m = Offset(r.right + s / 2, r.top + s / 2)
+        val k = 4.5f * u
+        drawLine(c.text, m + Offset(-k, -k), m + Offset(k, k), 1.8f * u)
+        drawLine(c.text, m + Offset(k, -k), m + Offset(-k, k), 1.8f * u)
+    }
 
     // The projector's beams, from the roofs below.
     val beam = Brush.verticalGradient(listOf(col.copy(alpha = 0.20f * lum), Color.Transparent), r.bottom, r.bottom + 54 * u)

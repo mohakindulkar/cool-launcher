@@ -98,6 +98,9 @@ import androidx.compose.foundation.background
 import kotlinx.coroutines.withContext
 import dev.coollauncher.ui.gestures.homeSwipes
 import dev.coollauncher.ui.neon.NeonSwipeReveal
+import dev.coollauncher.ui.neon.Ad
+import dev.coollauncher.ui.neon.AdTap
+import dev.coollauncher.ui.neon.EdgeFault
 import dev.coollauncher.ui.neon.NeonMode
 import dev.coollauncher.ui.neon.LocalGlyphIcons
 import dev.coollauncher.ui.neon.LocalNeon
@@ -145,6 +148,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         HighRefresh.apply(this)
         dev.coollauncher.edge.EdgeBarService.homeInFront = true
+        dev.coollauncher.system.QuietNight.endIfMorning(this)
         vm.onResume()
     }
 
@@ -256,6 +260,11 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val gameOn by vm.prefs.gameOn.collectAsStateWithLifecycle()
     val gameOff by vm.prefs.gameOff.collectAsStateWithLifecycle()
     var gameAppsOpen by remember { mutableStateOf(false) }
+    val edgePaused by vm.prefs.edgePaused.collectAsStateWithLifecycle()
+    val foodApp by vm.prefs.foodApp.collectAsStateWithLifecycle()
+    var foodOpen by remember { mutableStateOf(false) }
+    // Package to when it was last used; null while the list is closed.
+    var unused by remember { mutableStateOf<Map<String, Long>?>(null) }
     var purgeRulesOpen by remember { mutableStateOf(false) }
     var edgeLogTick by remember { mutableStateOf(0) }
     val permissionCallbacks = PermissionCallbacks(
@@ -479,6 +488,57 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     powerT.snapTo(0f)
                 }
             }
+            // Shizuku answers a moment after the launcher starts, so give it time before complaining.
+            val edgeFault by produceState<EdgeFault?>(null, edgePaused, edgeEnabled, shizuku) {
+                value = if (edgePaused) EdgeFault.SwitchedOff else null
+                if (edgeEnabled && shizuku == ShizukuState.NotRunning) { delay(5_000); value = EdgeFault.NoShizuku }
+            }
+            val waitingUpdate = when (val u = update) {
+                is UpdateState.Available -> u.release
+                is UpdateState.NeedsPermission -> u.release
+                else -> null
+            }
+            // What the holograms sell, delivered. RAM is handled by home itself.
+            suspend fun deliver(ad: Ad): Ad? {
+                val place = dev.coollauncher.system.Place.decode(weatherPlace)
+                val io = kotlinx.coroutines.Dispatchers.IO
+                when (ad.tap) {
+                    AdTap.BatterySaver -> SystemActions.start(context, Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS))
+                    AdTap.EdgeOn -> if (!dev.coollauncher.edge.EdgeSwitch.set(context, true)) dev.coollauncher.system.Permissions.openOverlay(context)
+                    AdTap.Shizuku -> permissionCallbacks.onShizuku()
+                    AdTap.Update -> waitingUpdate?.let { rel ->
+                        if (!dev.coollauncher.system.Permissions.canInstallUpdates(context)) Updater.openInstallPermission(context)
+                        else {
+                            vm.installUpdate(rel).join()
+                            (Updater.state.value as? UpdateState.Failed)?.let { return Ad("SURGERY FAILED", it.message, "失敗", 1, brand = ad.brand) }
+                            return dev.coollauncher.ui.neon.waiting(AdTap.Update)
+                        }
+                    }
+                    AdTap.Forecast -> if (place == null) placeOpen = true else return dev.coollauncher.ui.neon.forecastAd(Weather.forecast(place))
+                    AdTap.Air -> if (place == null) placeOpen = true else return dev.coollauncher.ui.neon.airAd(Weather.air(place))
+                    AdTap.ScreenTime -> if (!dev.coollauncher.system.Permissions.hasUsageAccess(context)) dev.coollauncher.system.Permissions.openUsageAccess(context) else {
+                        val day = withContext(io) { dev.coollauncher.system.AppUsage.today(context) }
+                        // Only apps you'd recognise; the system's own screens still count towards the total.
+                        val names = (visibleApps + hiddenApps).associate { it.packageName to it.label } - hiddenApps.map { it.packageName }.toSet()
+                        val top = day.entries.filter { it.key in names && it.value >= 60_000L }.sortedByDescending { it.value }.take(3).map { names.getValue(it.key) to it.value }
+                        return dev.coollauncher.ui.neon.screenTimeAd(day.values.sum(), top)
+                    }
+                    AdTap.Unused -> if (!dev.coollauncher.system.Permissions.hasUsageAccess(context)) dev.coollauncher.system.Permissions.openUsageAccess(context) else {
+                        val found = withContext(io) { dev.coollauncher.system.AppUsage.unused(context, visibleApps.map { it.packageName }) }
+                        if (found.isEmpty()) return Ad("YOU USE IT ALL", "Every app you installed was opened this month.", "全部", 7, brand = ad.brand)
+                        unused = found
+                    }
+                    AdTap.Sleep -> if (dev.coollauncher.system.QuietNight.start(context)) {
+                        if (shizuku != ShizukuState.Ready) return Ad("DO NOT DISTURB", "On until you unlock after 6 AM.", "静寂", 4, brand = ad.brand)
+                        sleepNow()
+                    }
+                    AdTap.Alarms -> SystemActions.openAlarms(context)
+                    AdTap.Food -> (visibleApps + hiddenApps).firstOrNull { it.packageName == foodApp }?.let { launch(it, null) } ?: run { foodOpen = true }
+                    AdTap.NextSong -> vm.media.next()
+                    AdTap.Next, AdTap.ClearRam, AdTap.CoolDown -> Unit
+                }
+                return null
+            }
             val pt = powerT.value
             if (pt > 0f) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black))
 
@@ -547,7 +607,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     hasPlace = weatherPlace.isNotBlank(),
                     onPickPlace = { placeOpen = true },
                     ramPurging = ramPurging,
-                    onBatterySaver = { SystemActions.start(context, Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS)) },
+                    onAd = { deliver(it) },
+                    edge = edgeFault, update = waitingUpdate?.version,
                     ramMessage = ramMessage,
                     onClearRam = {
                         if (!ramPurging) scope.launch {
@@ -647,7 +708,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     shizuku, Updater.currentVersion, update,
                     accent = accent, backdrop = backdrop, cityMotion = cityMotion, ads = ads, realWeather = realWeather, phone = phone, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
                     weatherPlace = dev.coollauncher.system.Place.decode(weatherPlace)?.name.orEmpty(),
-                    unlockFx = unlockFx, gameMode = gameMode, doubleTapSleep = doubleTapSleep,
+                    unlockFx = unlockFx, gameMode = gameMode, foodApp = (visibleApps + hiddenApps).firstOrNull { it.packageName == foodApp }?.label.orEmpty(), doubleTapSleep = doubleTapSleep,
                     purgeKeepCount = purgeKeep.size, purgeForceCount = purgeForce.size,
                     edgeLog = remember(settingsOpen, edgeLogTick) { dev.coollauncher.edge.EdgeLog.read(context) },
                     missingPermissions = remember(settingsOpen, isDefaultHome, shizuku) {
@@ -681,6 +742,11 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     },
                     onGameMode = vm.prefs::setGameMode,
                     onGameApps = { gameAppsOpen = true },
+                    onFoodApp = { foodOpen = true },
+                    onAddTile = {
+                        if (!dev.coollauncher.edge.EdgeTileService.offer(context))
+                            Toast.makeText(context, "Open Quick Settings, tap Edit and drag in \"Edge bar\"", Toast.LENGTH_LONG).show()
+                    },
                     onDoubleTapSleep = vm.prefs::setDoubleTapSleep,
                     onEdgeHandle = vm.prefs::setEdgeHandle,
                     onEnableEdge = { dev.coollauncher.system.Permissions.startEdgeBar(context) },
@@ -759,6 +825,18 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 )
             }
         }
+        unused?.let { last ->
+            // Rows leave as their apps do.
+            val apps = visibleApps.filter { it.packageName in last }
+            if (apps.isEmpty()) LaunchedEffect(Unit) { unused = null }
+            else dev.coollauncher.ui.settings.UnusedAppsSheet(apps, last, onUninstall = vm::uninstall, onDismiss = { unused = null })
+        }
+        if (foodOpen) AppPickerDialog(
+            title = "Where do you order from?",
+            apps = visibleApps,
+            onPick = { vm.prefs.setFoodApp(it.packageName); if (!settingsOpen) launch(it, null) },
+            onDismiss = { foodOpen = false },
+        )
         if (purgeRulesOpen) {
             dev.coollauncher.ui.settings.PurgeRulesSheet(
                 apps = (visibleApps + hiddenApps).filter { it.component.packageName != context.packageName },

@@ -10,6 +10,17 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="screenshots/drawer_groups.png" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
+## What's new in 0.7.5
+
+- **Edge bar switch in Quick Settings.** One tap takes every edge window away, so sites and apps can
+  ask for the camera again; one more brings it back. Ripperdoc, Edge bar adds the tile for you.
+- **Holograms that do what they say.** Tap DON'T LOOK UP! for the forecast, with the city under the
+  real sky for five seconds. BREATHE LESS reads the air quality, YOU BLINKED your screen time, OWN
+  NOTHING the apps you never open. Others skip the song, open alarms or your food app, or turn on Do
+  Not Disturb until morning. The ✕ waves one away.
+- **Only when it's true:** RUNNING TOO HOT, EDGE BAR OFFLINE and NEW CHROME IN STOCK.
+- **Less battery.** The edge strip no longer asks for 120 Hz over every other app.
+
 ## What's new in 0.7.4
 
 - **Pick your games.** Ripperdoc, Screen, Your games: every app with a switch. The ones Android

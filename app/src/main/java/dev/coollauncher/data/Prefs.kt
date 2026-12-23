@@ -1,5 +1,6 @@
 package dev.coollauncher.data
 
+import dev.coollauncher.edge.EdgeSwitch
 import dev.coollauncher.edge.GameMode
 import android.content.Context
 import android.content.SharedPreferences
@@ -44,6 +45,8 @@ class Prefs(context: Context) {
     private inner class Pref<T>(initial: T, private val write: SharedPreferences.Editor.(T) -> Unit) {
         private val flow = MutableStateFlow(initial)
         val state: StateFlow<T> = flow.asStateFlow()
+        /** Changed from outside, by the Quick Settings tile. */
+        fun sync(value: T) { flow.value = value }
         fun set(value: T) {
             flow.value = value
             sp.edit().apply { write(value) }.apply()
@@ -164,7 +167,20 @@ class Prefs(context: Context) {
 
     private val edge = boolPref("edge_bar_enabled", true)
     val edgeBarEnabled = edge.state
-    fun setEdgeBarEnabled(v: Boolean) = edge.set(v)
+    fun setEdgeBarEnabled(v: Boolean) { edge.set(v); paused.set(false) }
+
+    /** Switched off from Quick Settings, so probably for a moment; home reminds you. */
+    private val paused = boolPref(EdgeSwitch.PAUSED, false)
+    val edgePaused = paused.state
+    private val outside = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+        if (key == EdgeSwitch.ENABLED) edge.sync(p.getBoolean(key, true))
+        if (key == EdgeSwitch.PAUSED) paused.sync(p.getBoolean(key, false))
+    }.also(sp::registerOnSharedPreferenceChangeListener)
+
+    /** What EAT SOMETHING opens; empty until picked. */
+    private val foodPref = Pref(sp.getString("food_app", "")!!) { putString("food_app", it) }
+    val foodApp = foodPref.state
+    fun setFoodApp(pkg: String) = foodPref.set(pkg)
 
     private val backLeft = boolPref("edge_back_left", true)
     val edgeBackLeft = backLeft.state

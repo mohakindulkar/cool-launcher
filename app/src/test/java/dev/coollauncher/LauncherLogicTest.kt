@@ -12,7 +12,14 @@ import dev.coollauncher.ui.neon.SkyPhase
 import dev.coollauncher.ui.neon.cityWeather
 import dev.coollauncher.ui.neon.skyPhase
 import dev.coollauncher.data.SwipeSlot
+import dev.coollauncher.system.Air
+import dev.coollauncher.system.AppUsage
+import dev.coollauncher.system.Forecast
 import dev.coollauncher.system.PhoneState
+import dev.coollauncher.ui.neon.EdgeFault
+import dev.coollauncher.ui.neon.airAd
+import dev.coollauncher.ui.neon.forecastAd
+import dev.coollauncher.ui.neon.screenTimeAd
 import dev.coollauncher.system.Strain
 import dev.coollauncher.system.strainOf
 import dev.coollauncher.ui.neon.AdTap
@@ -100,8 +107,39 @@ class LauncherLogicTest {
         val now = LocalDateTime.of(2026, 12, 23, 21, 0)
         val low = adsFor(PhoneState(9, false, 30f, 7_000L, 7_200L), CityWeather.Rain, 24, now)
         assertEquals(listOf(AdTap.BatterySaver, AdTap.ClearRam), low.take(2).map { it.tap })
-        assertTrue(low.drop(2).all { it.tap == AdTap.Next })
+        assertTrue(low.drop(2).none { it.urgent })
+        // These three only while they're true.
+        fun heads(p: PhoneState, edge: EdgeFault? = null, update: String? = null) = adsFor(p, CityWeather.Rain, 24, now, edge = edge, update = update).map { it.head }
+        val well = PhoneState(70, false, 30f, 3_000L, 7_200L)
+        val rare = listOf("RUNNING TOO HOT", "EDGE BAR OFFLINE", "NEW CHROME IN STOCK")
+        assertTrue(heads(well).none { it in rare })
+        assertEquals(rare, heads(well.copy(tempC = 44f), EdgeFault.SwitchedOff, "9.9").take(3))
         for (d in District.entries) assertTrue(adsFor(PhoneState(70, false, 30f, 3_000L, 7_200L), CityWeather.Fog, 24, now, d, "Song").size >= 13)
+    }
+
+    /** Replies shaped like Open-Meteo's own documentation. */
+    @Test fun forecastAndAirReadings() {
+        fun reply(code: Int, odds: List<Int?>) = org.json.JSONObject("""{"current":{"time":"2026-12-23T17:15","temperature_2m":24.4,"weather_code":$code,"is_day":1},
+            "hourly":{"time":${odds.indices.map { "\"2026-12-23T%02d:00\"".format(17 + it) }},"precipitation_probability":$odds},
+            "daily":{"time":["2026-12-23"],"temperature_2m_max":[30.6],"temperature_2m_min":[17.5]}}""")
+        assertEquals(Forecast("Partly cloudy", 24, 31, 18, false, "7 PM"), Weather.parseForecast(reply(2, listOf(5, null, 60, 80))))
+        assertEquals(Forecast("Rainy", 24, 31, 18, true, "8 PM"), Weather.parseForecast(reply(61, listOf(90, 80, 70, 20))))
+        val dry = forecastAd(Weather.parseForecast(reply(0, listOf(0, 0))))
+        assertEquals("24° SUNNY", dry.head)
+        assertEquals("No rain for 12 hours. High 31°, low 18°.", dry.body)
+        assertEquals(CityWeather.Clear, dry.sky)
+        assertEquals(Air(156, 65), Weather.parseAir(org.json.JSONObject("""{"current":{"us_aqi":156,"pm2_5":64.7}}""")))
+        assertEquals("AQI 156", airAd(Air(156, 65)).head)
+        assertEquals("NO SIGNAL", forecastAd(null).head)
+    }
+
+    @Test fun screenTimeCountsOneAppAtATime() {
+        fun on(p: String, t: Long) = AppUsage.Shift(p, t, true)
+        fun off(p: String, t: Long) = AppUsage.Shift(p, t, false)
+        // In "a" at midnight, then b, a quick hop to c whose pause of b arrives late, and c still open.
+        val t = AppUsage.tally(listOf(off("a", 100), on("b", 200), on("c", 500), off("b", 510), off("c", 600), on("c", 900)), 0, 1000)
+        assertEquals(mapOf("a" to 100L, "b" to 300L, "c" to 200L), t)
+        assertEquals("2H 5M TODAY", screenTimeAd(7_500_000L, listOf("Maps" to 7_500_000L)).head)
     }
 
     /** Warm after a game, or on battery saver, slows the city. Only overheating stops it. */
