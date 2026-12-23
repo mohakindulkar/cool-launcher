@@ -10,6 +10,13 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="screenshots/drawer_groups.png" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
+## What's new in 0.7.4
+
+- **Pick your games.** Ripperdoc, Screen, Your games: every app with a switch. The ones Android
+  labels as games are already on.
+- **Upright games work too.** Game mode now runs whenever a game is open, not only sideways. The
+  check runs just after you leave home and while a game is open upright, never in a sideways game.
+
 ## What's new in 0.7.3
 
 - **The city no longer freezes after a game.** A warm phone or battery saver now slows it to half
@@ -73,7 +80,7 @@ The Material 3 Expressive look is gone. There is one look now, rebuilt from the 
 
 - **New app icon**: a chamfered yellow frame around a glitched, colour-split C.
 - **Unlock animation**: each unlock plays one of two at random. *Braindance boot* splits into red, green and blue layers, scanlines roll, BD SYNC climbs to 100% and it snaps into focus. *Cyberpsychosis spike* draws a red heart trace across a dark screen while neural load drops from 117% to 34%. Set it to Off, Subtle or Full in settings, and use Preview to play one now. It never blocks touches.
-- **Game mode**: when a game (CODM included) opens in landscape, the launcher removes all its overlay windows, drops its caches and closes its home screen in the background. Everything comes back in portrait.
+- **Game mode**: when you open a game, the launcher removes all its overlay windows, drops its caches and closes its home screen in the background. Everything comes back when you leave.
 - **Double tap to sleep** (0.6.1): double tap empty home space and the screen collapses like an old CRT into a line, then a dot, with "JACKING OUT" underneath, then turns off. Needs Shizuku.
 - **Unlock animation without the delay** (0.6.1): the animation is prepared while the screen is off and waits behind the lock screen, so it covers home the moment you unlock.
 - **Split side swipes**: sideways swipes on the lower half of the home screen can open two other apps. Until you pick them, they do the same as the upper half.

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -28,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.coollauncher.data.AppInfo
 import dev.coollauncher.system.Place
@@ -94,19 +96,62 @@ fun PurgeRulesSheet(
     force: Set<String>,
     onRule: (pkg: String, rule: Int) -> Unit,
     onDismiss: () -> Unit,
+) = AppsSheet(
+    "RAM purge rules",
+    "Default: stopped if it's in Recents. Never: always left running. Always: force-stopped on every purge, even when it isn't in Recents. " +
+        "Cool Launcher, your keyboard, Shizuku and the music that's playing are never stopped.",
+    apps,
+    first = keep + force, onDismiss = onDismiss,
+) { app, pkg ->
+    Column(Modifier.padding(vertical = 6.dp)) {
+        AppRow(app)
+        val labels = listOf("Default", "Never clear", "Always clear")
+        Choice(labels.indices.toList(), if (pkg in keep) 1 else if (pkg in force) 2 else 0, { labels[it] }, { onRule(pkg, it) })
+    }
+}
+
+/** Every app with a switch: is it a game? [games] are the ones that count right now. */
+@Composable
+fun GameAppsSheet(apps: List<AppInfo>, games: Set<String>, onGame: (pkg: String, on: Boolean) -> Unit, onDismiss: () -> Unit) = AppsSheet(
+    "Pick your games",
+    "Game mode runs whenever one of these is open. The ones Android knows are games are already on. " +
+        "The edge bar is gone while you play, so use your phone's own back and home gestures there.",
+    apps, first = games, onDismiss = onDismiss,
+) { app, pkg ->
+    val on = pkg in games
+    AppRow(app, Modifier.clip(dev.coollauncher.ui.neon.chamfer(8.dp)).toggleable(on, role = Role.Switch) { onGame(pkg, it) }) { Breaker(on) }
+}
+
+@Composable
+private fun AppRow(app: AppInfo, modifier: Modifier = Modifier, end: (@Composable () -> Unit)? = null) = ListItem(
+    leadingContent = { dev.coollauncher.ui.components.NativeIcon(app, false, Modifier.size(34.dp)) },
+    headlineContent = { Text(app.label) },
+    trailingContent = end,
+    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    modifier = modifier,
+)
+
+/** Every app, searchable, one [row] each. [first] go on top, the rest A to Z. */
+@Composable
+private fun AppsSheet(
+    title: String,
+    text: String,
+    apps: List<AppInfo>,
+    first: Set<String>,
+    onDismiss: () -> Unit,
+    row: @Composable (app: AppInfo, pkg: String) -> Unit,
 ) {
     var filter by remember { mutableStateOf("") }
-    val pkgs = remember(apps) { apps.distinctBy { it.component.packageName } }
-    // Apps with a rule first, then A–Z.
-    val shown = pkgs
-        .filter { filter.isBlank() || it.label.contains(filter, ignoreCase = true) }
-        .sortedWith(compareBy({ it.component.packageName !in keep && it.component.packageName !in force }, { it.label.lowercase() }))
+    // Sorted once when it opens, so a row doesn't jump away from the finger that just changed it.
+    val sorted = remember(apps) {
+        apps.distinctBy { it.component.packageName }.sortedWith(compareBy({ it.component.packageName !in first }, { it.label.lowercase() }))
+    }
+    val shown = sorted.filter { filter.isBlank() || it.label.contains(filter, ignoreCase = true) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
-            Text("RAM purge rules", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 8.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 8.dp))
             Text(
-                "Default: stopped if it's in Recents. Never: always left running. Always: force-stopped on every purge, even when it isn't in Recents. " +
-                    "Cool Launcher, your keyboard, Shizuku and the music that's playing are never stopped.",
+                text,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(8.dp),
@@ -119,19 +164,7 @@ fun PurgeRulesSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             LazyColumn(Modifier.heightIn(max = 560.dp)) {
-                items(shown, key = { it.component.packageName }) { app ->
-                    val pkg = app.component.packageName
-                    val rule = if (pkg in keep) 1 else if (pkg in force) 2 else 0
-                    Column(Modifier.padding(vertical = 6.dp)) {
-                        ListItem(
-                            leadingContent = { dev.coollauncher.ui.components.NativeIcon(app, false, Modifier.size(34.dp)) },
-                            headlineContent = { Text(app.label) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        )
-                        val labels = listOf("Default", "Never clear", "Always clear")
-                        Choice(labels.indices.toList(), rule, { labels[it] }, { onRule(pkg, it) })
-                    }
-                }
+                items(shown, key = { it.component.packageName }) { app -> row(app, app.component.packageName) }
             }
         }
     }

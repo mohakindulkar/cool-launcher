@@ -94,7 +94,7 @@ class EdgeBarService : Service() {
         @Volatile var connected = false
         /** The launcher sets this from its own onResume/onPause, so the bar knows when you're home. */
         @Volatile var homeInFront = false
-            set(v) { field = v; if (v) instance?.let { s -> s.main.post { s.onLauncherResumed() } } }
+            set(v) { field = v; instance?.let { s -> s.main.post { if (v) s.onLauncherResumed() else s.watchUpright(3_000) } } }
 
         @Volatile private var instance: EdgeBarService? = null
 
@@ -190,6 +190,8 @@ class EdgeBarService : Service() {
 
     /** Called by the launcher when it comes to the front: if it's showing, the phone is unlocked. */
     fun onLauncherResumed() {
+        main.removeCallbacks(uprightWatch)
+        if (gameActive) exitGameMode()
         if (screenLocked && !keyguardLocked()) { screenLocked = false; refreshHandle() }
         reclaimSoon()
     }
@@ -301,7 +303,8 @@ class EdgeBarService : Service() {
                 main.postDelayed(gameCheck, 500)
             }
         } else if (gameActive) {
-            exitGameMode()
+            // The game may only have been turned upright. Home ends it at once, the watch if you went elsewhere.
+            if (homeInFront || !Permissions.hasUsageAccess(this)) exitGameMode() else watchUpright(3_000)
         }
         if (gameActive) return
         refreshHandle()
@@ -325,7 +328,7 @@ class EdgeBarService : Service() {
             if (!landscape) return
             io.execute {
                 val pkg = foregroundPackage()
-                val game = pkg != null && GameMode.isGame(this@EdgeBarService, pkg)
+                val game = pkg != null && isGame(pkg)
                 main.post {
                     val stillLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                     when {
@@ -333,6 +336,50 @@ class EdgeBarService : Service() {
                         game -> enterGameMode(pkg!!)
                         ++gameChecks < 4 -> main.postDelayed(this, 700)
                     }
+                }
+            }
+        }
+    }
+
+    private fun isGame(pkg: String) =
+        GameMode.triggers(this, pkg, prefs.getStringSet(GameMode.ON, null).orEmpty(), prefs.getStringSet(GameMode.OFF, null).orEmpty())
+
+    private var watchUntil = 0L
+    private var lastLook = 0L
+
+    /** Upright, look for a game for the next [ms]. */
+    private fun watchUpright(ms: Long) {
+        main.removeCallbacks(uprightWatch)
+        if (!prefs.getBoolean("game_mode", true)) return
+        watchUntil = android.os.SystemClock.uptimeMillis() + ms
+        lastLook = System.currentTimeMillis() - 3_000
+        main.postDelayed(uprightWatch, 500)
+    }
+
+    /**
+     * Android never says which app is in front, so ask: twice a second just after you leave home,
+     * then every four seconds while a game is open upright. In landscape it stops.
+     */
+    private val uprightWatch: Runnable = object : Runnable {
+        override fun run() {
+            if (homeInFront || resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) return
+            io.execute {
+                val since = lastLook
+                lastLook = System.currentTimeMillis() - 500 // a little overlap, so nothing slips between looks
+                // Null: nothing new came to the front, so whatever was there still is.
+                val pkg = if (Permissions.hasUsageAccess(this@EdgeBarService)) Permissions.frontSince(this@EdgeBarService, since) else foregroundPackage()
+                main.post {
+                    if (homeInFront || !connected) return@post
+                    if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) return@post
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (pkg != null && pkg != "com.android.systemui") {
+                        val game = isGame(pkg)
+                        if (game && !gameActive) enterGameMode(pkg)
+                        // Off to answer a message: keep an eye out for a few minutes in case you come back.
+                        if (!game && gameActive) { exitGameMode(); watchUntil = now + 180_000 }
+                    }
+                    val soon = !gameActive && watchUntil - now in 0..3_000
+                    if (gameActive || now < watchUntil) { main.removeCallbacks(this); main.postDelayed(this, if (soon) 500 else 4_000) }
                 }
             }
         }
@@ -540,6 +587,8 @@ class EdgeBarService : Service() {
             if (gameActive) GameMode.set(false, null)
             owner.stop()
         }
+        main.removeCallbacks(uprightWatch)
+        main.removeCallbacks(gameCheck)
         io.shutdown()
         keys.shutdown()
         super.onDestroy()
@@ -782,6 +831,7 @@ class EdgeBarService : Service() {
             }
             item.pkg != null -> launchPackage(item.pkg)
         }
+        if (item != null && sel >= 0) watchUpright(3_000)
     }
 
     fun cancelSwitch() { ui.active = false; hidePanelSoon() }

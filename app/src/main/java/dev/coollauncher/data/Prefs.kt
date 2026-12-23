@@ -1,5 +1,6 @@
 package dev.coollauncher.data
 
+import dev.coollauncher.edge.GameMode
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -184,6 +185,16 @@ class Prefs(context: Context) {
     private val gameModePref = boolPref("game_mode", true)
     val gameMode = gameModePref.state
     fun setGameMode(v: Boolean) = gameModePref.set(v)
+
+    /** Apps switched on or off by hand as games; the rest follow Android's own games label. */
+    private val gameOnPref = stringSetPref(GameMode.ON)
+    val gameOn = gameOnPref.state
+    private val gameOffPref = stringSetPref(GameMode.OFF)
+    val gameOff = gameOffPref.state
+    fun setGame(pkg: String, on: Boolean) {
+        gameOnPref.set(if (on) gameOn.value + pkg else gameOn.value - pkg)
+        gameOffPref.set(if (on) gameOff.value - pkg else gameOff.value + pkg)
+    }
 
     /** null until the first run seeds sensible defaults. */
     private val favs = Pref(

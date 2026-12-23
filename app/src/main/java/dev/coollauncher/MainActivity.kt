@@ -55,6 +55,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -252,6 +253,9 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val purgeKeep by vm.prefs.purgeKeep.collectAsStateWithLifecycle()
     val purgeForce by vm.prefs.purgeForce.collectAsStateWithLifecycle()
     var placeOpen by remember { mutableStateOf(false) }
+    val gameOn by vm.prefs.gameOn.collectAsStateWithLifecycle()
+    val gameOff by vm.prefs.gameOff.collectAsStateWithLifecycle()
+    var gameAppsOpen by remember { mutableStateOf(false) }
     var purgeRulesOpen by remember { mutableStateOf(false) }
     var edgeLogTick by remember { mutableStateOf(0) }
     val permissionCallbacks = PermissionCallbacks(
@@ -676,6 +680,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         } else dev.coollauncher.system.Permissions.openOverlay(context)
                     },
                     onGameMode = vm.prefs::setGameMode,
+                    onGameApps = { gameAppsOpen = true },
                     onDoubleTapSleep = vm.prefs::setDoubleTapSleep,
                     onEdgeHandle = vm.prefs::setEdgeHandle,
                     onEnableEdge = { dev.coollauncher.system.Permissions.startEdgeBar(context) },
@@ -739,6 +744,20 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 onClear = { vm.prefs.setWeatherPlace("") },
                 onDismiss = { placeOpen = false },
             )
+        }
+        if (gameAppsOpen) {
+            val apps = remember(visibleApps, hiddenApps) { (visibleApps + hiddenApps).filter { it.component.packageName != context.packageName } }
+            // Null until every app has been asked, so the list opens once, already in order.
+            val tagged by produceState<Set<String>?>(null, apps) {
+                value = withContext(kotlinx.coroutines.Dispatchers.IO) { apps.map { it.component.packageName }.filterTo(HashSet()) { dev.coollauncher.edge.GameMode.isGame(context, it) } }
+            }
+            tagged?.let {
+                dev.coollauncher.ui.settings.GameAppsSheet(
+                    apps = apps, games = it - gameOff + gameOn,
+                    onGame = vm.prefs::setGame,
+                    onDismiss = { gameAppsOpen = false },
+                )
+            }
         }
         if (purgeRulesOpen) {
             dev.coollauncher.ui.settings.PurgeRulesSheet(

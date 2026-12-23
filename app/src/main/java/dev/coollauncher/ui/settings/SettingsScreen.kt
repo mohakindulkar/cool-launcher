@@ -150,6 +150,7 @@ class SettingsActions(
     val onUnlockFx: (UnlockFx) -> Unit = {},
     val onPreviewUnlockFx: () -> Unit = {},
     val onGameMode: (Boolean) -> Unit = {},
+    val onGameApps: () -> Unit = {},
     val onDoubleTapSleep: (Boolean) -> Unit = {},
 )
 
@@ -377,10 +378,14 @@ private fun ScreenTab(state: SettingsState, actions: SettingsActions) {
     Label("Combat mode (games)")
     Toggle(
         "Game mode",
-        "When a game opens in landscape, CODM included, the launcher removes its strips and overlays, frees its pictures and closes its home screen, so the game gets the phone to itself. " +
-            "It all comes back in portrait. Needs the edge bar service running.",
+        "When you open a game, the launcher removes its strips and overlays, frees its pictures and closes its home screen, so the game gets the phone to itself. " +
+            "It all comes back when you leave. Needs the edge bar service running, and usage access or Shizuku.",
         state.gameMode, actions.onGameMode,
     )
+    if (state.gameMode) Item(
+        "Your games",
+        "Pick them from all your apps. The ones Android knows are games are already on.",
+    ) { Act("Pick", onClick = actions.onGameApps) }
 }
 
 @Composable
@@ -499,7 +504,7 @@ private fun Toggle(title: String, body: String, checked: Boolean, onChange: (Boo
 
 /** A switch drawn as a circuit breaker: a slanted bar thrown to one side. */
 @Composable
-private fun Breaker(on: Boolean) {
+internal fun Breaker(on: Boolean) {
     val c = LocalNeon.current
     val t by animateFloatAsState(if (on) 1f else 0f, tween(150), label = "breaker")
     Canvas(Modifier.size(52.dp, 28.dp)) {

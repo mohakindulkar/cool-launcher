@@ -96,6 +96,8 @@ class AppScreenshotTest {
     // Dialogs with a text field can't be rendered here: Robolectric never settles on them, stock ones included.
     @Test fun purgeRules() = dialog("sheet_purge") { dev.coollauncher.ui.settings.PurgeRulesSheet(sample.values.flatten().take(9).map { Fixtures.app(it) }, setOf("pkg.WhatsApp"), setOf("pkg.Reddit"), { _, _ -> }, {}) }
 
+    @Test fun gameApps() = dialog("sheet_games") { dev.coollauncher.ui.settings.GameAppsSheet(sample.values.flatten().take(9).map { Fixtures.app(it) }, setOf("pkg.Reddit", "pkg.Spotify"), { _, _ -> }, {}) }
+
     private fun settings(tab: SettingsTab, name: String) = compose.shoot(name) {
         SettingsScreen(
             SettingsState(true, true, false, true, DrawerMode.Groups, 3, mapOf(SwipeSlot.LeftTop to Fixtures.app("Stage Z-Tune"), SwipeSlot.LeftMiddle to Fixtures.app("Call of Duty"), SwipeSlot.RightMiddle to Fixtures.app("Spotify"), SwipeSlot.RightBottom to Fixtures.app("WhatsApp")), true, true, EdgeHandle.Subtle,

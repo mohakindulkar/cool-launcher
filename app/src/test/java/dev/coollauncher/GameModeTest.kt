@@ -1,0 +1,128 @@
+package dev.coollauncher
+
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents.Event
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.os.Looper
+import android.os.Process
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.coollauncher.edge.EdgeBarService
+import dev.coollauncher.edge.GameMode
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+import java.time.Duration
+
+/** Which apps switch game mode on, through the real edge bar service. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], qualifiers = "w411dp-h914dp-port-420dpi")
+class GameModeTest {
+    private val ctx = ApplicationProvider.getApplicationContext<Context>()
+    private val prefs = ctx.getSharedPreferences("launcher", 0)
+    private lateinit var service: ServiceController<EdgeBarService>
+
+    @Before fun setUp() {
+        shadowOf(ctx.getSystemService(AppOpsManager::class.java)).setMode(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName, AppOpsManager.MODE_ALLOWED)
+        install("tagged.game", ApplicationInfo.CATEGORY_GAME)
+        install("untagged.game", ApplicationInfo.CATEGORY_UNDEFINED)
+        prefs.edit().clear().commit()
+        EdgeBarService.homeInFront = true
+        service = Robolectric.buildService(EdgeBarService::class.java).create()
+    }
+
+    @After fun tearDown() { service.destroy(); GameMode.set(false, null); EdgeBarService.homeInFront = false; prefs.edit().clear().commit() }
+
+    private fun install(pkg: String, category: Int) = shadowOf(ctx.packageManager).installPackage(PackageInfo().apply {
+        packageName = pkg
+        applicationInfo = ApplicationInfo().apply { packageName = pkg; this.category = category }
+    })
+
+    private fun pick(key: String, pkg: String) = prefs.edit().putStringSet(key, setOf(pkg)).commit()
+
+    /** Lets the service's timers and its worker thread run for [s] seconds. */
+    private fun pass(s: Int) = repeat(s * 4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250)); Thread.sleep(4) }
+
+    private fun front(pkg: String) {
+        shadowOf(ctx.getSystemService(UsageStatsManager::class.java)).addEvent(pkg, System.currentTimeMillis(), Event.ACTIVITY_RESUMED)
+    }
+
+    private fun open(pkg: String) { EdgeBarService.homeInFront = false; front(pkg) }
+    private fun home() { EdgeBarService.homeInFront = true; pass(1) }
+
+    @Test fun rules() {
+        fun on(pkg: String, on: Set<String> = emptySet(), off: Set<String> = emptySet()) = GameMode.triggers(ctx, pkg, on, off)
+        assertTrue(on("tagged.game"))
+        assertFalse(on("untagged.game"))
+        assertTrue(on("untagged.game", on = setOf("untagged.game")))
+        assertFalse(on("tagged.game", off = setOf("tagged.game")))
+    }
+
+    @Test fun aPickedAppTurnsItOnUprightAndHomeTurnsItOff() {
+        pick(GameMode.ON, "untagged.game")
+        open("untagged.game"); pass(2)
+        assertTrue("a picked app did not start game mode", GameMode.active.value)
+        assertEquals("untagged.game", GameMode.game)
+        pass(30)
+        assertTrue("it switched itself off mid-game", GameMode.active.value)
+        home()
+        assertFalse("still on at home", GameMode.active.value)
+    }
+
+    @Test fun aMessageMidGameTurnsItOffAndGoingBackTurnsItOn() {
+        pick(GameMode.ON, "untagged.game")
+        open("untagged.game"); pass(2)
+        front("chat.app"); pass(5)
+        assertFalse("still on in another app", GameMode.active.value)
+        pass(20)
+        front("untagged.game"); pass(5)
+        assertTrue("did not come back with the game", GameMode.active.value)
+    }
+
+    @Test fun aGameAndroidKnowsWorksUprightUnlessSwitchedOff() {
+        open("tagged.game"); pass(2)
+        assertTrue(GameMode.active.value)
+        home()
+        pick(GameMode.OFF, "tagged.game")
+        open("tagged.game"); pass(5)
+        assertFalse(GameMode.active.value)
+        home()
+        open("untagged.game"); pass(5)
+        assertFalse("an ordinary app started game mode", GameMode.active.value)
+    }
+
+    @Test fun sidewaysFollowsTheRules() {
+        for ((pkg, key, want) in listOf(Triple("tagged.game", null, true), Triple("tagged.game", GameMode.OFF, false), Triple("untagged.game", null, false), Triple("untagged.game", GameMode.ON, true))) {
+            prefs.edit().clear().commit()
+            key?.let { pick(it, pkg) }
+            shadowOf(ctx.packageManager).addLaunchable(pkg)
+            open(pkg)
+            RuntimeEnvironment.setQualifiers("+land")
+            service.get().onConfigurationChanged(service.get().resources.configuration)
+            pass(4)
+            assertEquals("$pkg, $key", want, GameMode.active.value)
+            RuntimeEnvironment.setQualifiers("+port")
+            service.get().onConfigurationChanged(service.get().resources.configuration)
+            home()
+            assertFalse("$pkg, $key stayed on", GameMode.active.value)
+        }
+    }
+
+    private fun org.robolectric.shadows.ShadowPackageManager.addLaunchable(pkg: String) {
+        val c = android.content.ComponentName(pkg, "$pkg.Main")
+        addActivityIfNotPresent(c)
+        addIntentFilterForActivity(c, android.content.IntentFilter(android.content.Intent.ACTION_MAIN).apply { addCategory(android.content.Intent.CATEGORY_LAUNCHER); addCategory(android.content.Intent.CATEGORY_INFO) })
+    }
+}

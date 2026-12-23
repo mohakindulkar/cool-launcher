@@ -59,6 +59,19 @@ object Permissions {
     private fun open(context: Context, vararg intents: Intent): Boolean =
         intents.any { SystemActions.start(context, it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
+    /** The app that came to the front last since [since], home screens included; null if nothing did. Cheap: a few seconds of events. */
+    fun frontSince(context: Context, since: Long): String? {
+        val usm = context.getSystemService(UsageStatsManager::class.java) ?: return null
+        val events = runCatching { usm.queryEvents(since, System.currentTimeMillis()) }.getOrNull() ?: return null
+        val e = android.app.usage.UsageEvents.Event()
+        var front: String? = null
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            if (e.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED) front = e.packageName
+        }
+        return front
+    }
+
     /**
      * Your recent apps, newest first, as close to the system Recents list as Android allows
      * without Shizuku. From usage events over the last 3 days:

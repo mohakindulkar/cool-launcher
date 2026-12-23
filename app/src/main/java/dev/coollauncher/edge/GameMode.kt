@@ -13,6 +13,10 @@ import kotlinx.coroutines.flow.StateFlow
  * requests, no gesture claims) and drops its icon caches. The launcher sees [active] and closes
  * its screen if it's in the background, so its UI, images and timers are freed too. Going back
  * to portrait brings everything back; the launcher rebuilds itself when you next go home.
+ *
+ * Games played upright count too. Nothing announces those, so the service looks at what's in
+ * front for three seconds after you leave home, and then only while a game is open upright. A
+ * game in landscape is never polled.
  */
 object GameMode {
     private val _active = MutableStateFlow(false)
@@ -27,6 +31,14 @@ object GameMode {
         _active.value = on // first, so nothing being painted right now is kept
         if (on) { dev.coollauncher.ui.neon.City.release(); dev.coollauncher.ui.neon.Glyphs.clear() }
     }
+
+    /** Preference keys: packages switched on or off as games by hand. */
+    const val ON = "game_on"
+    const val OFF = "game_off"
+
+    /** Whether [pkg] turns game mode on: your own choice first, Android's games label otherwise. */
+    fun triggers(context: Context, pkg: String, on: Set<String>, off: Set<String>): Boolean =
+        pkg in on || (pkg !in off && isGame(context, pkg))
 
     /** Call of Duty Mobile's package names in different regions, in case one isn't tagged as a game. */
     private val KNOWN = setOf(

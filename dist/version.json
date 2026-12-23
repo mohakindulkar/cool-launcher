@@ -1,12 +1,10 @@
 {
-  "versionCode": 35,
-  "versionName": "0.7.3",
-  "sizeBytes": 3047489,
-  "notes": "The city keeps moving after a game, plus snow and sakura",
+  "versionCode": 36,
+  "versionName": "0.7.4",
+  "sizeBytes": 3047485,
+  "notes": "Pick which apps are games",
   "changes": [
-    "Fixed: rain and traffic froze after a gaming session. A warm phone now only slows them",
-    "Any touch wakes the city, and it runs three minutes instead of one",
-    "Snow settles on the rooftops, and Lantern Row gets cherry blossom",
-    "Ripperdoc, Look tells you when the phone is holding city motion back, and why"
+    "Ripperdoc, Screen, Your games: every app with a switch. Games Android knows are already on",
+    "Game mode now works for games you play upright, not only sideways"
   ]
 }
