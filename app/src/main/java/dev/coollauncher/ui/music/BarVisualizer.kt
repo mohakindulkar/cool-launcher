@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -16,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import dev.coollauncher.media.AudioBars
+import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
@@ -72,6 +74,8 @@ fun BarVisualizer(
                 // Stop redrawing once paused bars have settled.
                 if (settledFrames < 3) frame = ns
             }
+            // Paused and flat: no more frames until the music starts again.
+            if (settledFrames > 3 && !playing) { snapshotFlow { playing }.first { it }; settledFrames = 0 }
         }
     }
 

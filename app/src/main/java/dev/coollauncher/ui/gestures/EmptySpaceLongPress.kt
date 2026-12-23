@@ -3,6 +3,9 @@ package dev.coollauncher.ui.gestures
 import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -14,7 +17,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * "long-press on empty space" can tell the two apart.
  */
 class LongPressLedger {
-    @Volatile private var lastChildLongPress = 0L
+    @Volatile private var lastChildLongPress = -10_000L
     fun childHandled() { lastChildLongPress = SystemClock.uptimeMillis() }
     fun childHandledRecently() = SystemClock.uptimeMillis() - lastChildLongPress < 400
 
@@ -42,8 +45,11 @@ fun Modifier.claimsHorizontalSwipes(ledger: LongPressLedger): Modifier = pointer
 }
 
 /** Fires [onLongPress] for a press that stays still and that no child claimed. */
-fun Modifier.emptySpaceLongPress(ledger: LongPressLedger, enabled: Boolean = true, onLongPress: () -> Unit): Modifier =
-    if (!enabled) this else pointerInput(ledger, onLongPress) {
+@Composable
+fun Modifier.emptySpaceLongPress(ledger: LongPressLedger, enabled: Boolean = true, onLongPress: () -> Unit): Modifier {
+    // The latest callback, without restarting the detector: home refreshes while you're holding.
+    val latest by rememberUpdatedState(onLongPress)
+    return if (!enabled) this else pointerInput(ledger) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
             val stayedDown = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -58,16 +64,19 @@ fun Modifier.emptySpaceLongPress(ledger: LongPressLedger, enabled: Boolean = tru
             if (stayedDown != null) return@awaitEachGesture
             // A child's long-press fires on the same timeout: give it a moment to report.
             withTimeoutOrNull(90) { awaitPointerEvent(PointerEventPass.Final) }
-            if (!ledger.childHandledRecently()) onLongPress()
+            if (!ledger.childHandledRecently()) latest()
         }
     }
+}
 
 /**
  * Double tap on empty home space. Reads the Final pass and gives up on any tap a child
  * consumed (an icon, the clock's own double tap, the music card), so only bare space counts.
  */
-fun Modifier.emptySpaceDoubleTap(enabled: Boolean, onDoubleTap: () -> Unit): Modifier =
-    if (!enabled) this else pointerInput(onDoubleTap) {
+@Composable
+fun Modifier.emptySpaceDoubleTap(enabled: Boolean, onDoubleTap: () -> Unit): Modifier {
+    val latest by rememberUpdatedState(onDoubleTap)
+    return if (!enabled) this else pointerInput(Unit) {
         var lastUp = 0L
         var lastPos = androidx.compose.ui.geometry.Offset.Zero
         awaitEachGesture {
@@ -82,7 +91,7 @@ fun Modifier.emptySpaceDoubleTap(enabled: Boolean, onDoubleTap: () -> Unit): Mod
                     val near = (c.position - lastPos).getDistance() < 80.dp.toPx()
                     if (lastUp != 0L && c.uptimeMillis - lastUp < viewConfiguration.doubleTapTimeoutMillis && near) {
                         lastUp = 0L
-                        onDoubleTap()
+                        latest()
                     } else {
                         lastUp = c.uptimeMillis
                         lastPos = c.position
@@ -92,3 +101,4 @@ fun Modifier.emptySpaceDoubleTap(enabled: Boolean, onDoubleTap: () -> Unit): Mod
             }
         }
     }
+}

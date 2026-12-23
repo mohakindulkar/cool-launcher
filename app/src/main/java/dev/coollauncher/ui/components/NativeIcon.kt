@@ -6,13 +6,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import dev.coollauncher.data.AppInfo
+import androidx.compose.ui.graphics.Color
+import dev.coollauncher.ui.neon.GlyphIcon
+import dev.coollauncher.ui.neon.LocalGlyphIcons
 
 private val grey = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
-/** The app's own icon, optionally drained to greyscale (for a calmer, monochrome drawer). */
+/** An app's icon: a one-colour hex sign when glyph icons are on, otherwise the app's own icon. */
 @Composable
-fun NativeIcon(app: AppInfo, mono: Boolean, modifier: Modifier = Modifier) {
-    // Neon look: every icon becomes a single-colour glyph in a hex badge.
-    if (dev.coollauncher.ui.neon.LocalGlyphIcons.current) { dev.coollauncher.ui.neon.GlyphIcon(app, modifier); return }
-    Image(app.native, contentDescription = null, colorFilter = if (mono) grey else null, modifier = modifier)
+fun NativeIcon(app: AppInfo, mono: Boolean, modifier: Modifier = Modifier, tint: Color? = null) {
+    if (LocalGlyphIcons.current) GlyphIcon(app, modifier, tint)
+    else Image(app.native, contentDescription = null, colorFilter = if (mono) grey else null, modifier = modifier)
 }

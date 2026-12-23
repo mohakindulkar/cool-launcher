@@ -20,8 +20,8 @@ android {
         applicationId = "dev.coollauncher"
         minSdk = 31
         targetSdk = 37
-        versionCode = 31
-        versionName = "0.6.3"
+        versionCode = 32
+        versionName = "0.7.0"
     }
 
     signingConfigs {
@@ -54,7 +54,8 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.systemProperty("roborazzi.test.record", "true")
-                it.maxHeapSize = "3g"
+                it.maxHeapSize = "2g"
+                it.maxParallelForks = 3
             }
         }
     }
@@ -84,7 +85,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
-    implementation("androidx.graphics:graphics-shapes:1.1.0")
     implementation("androidx.core:core-ktx:1.19.1")
 
     // Edge bar: Shizuku runs our recent-task calls with shell rights; the bypass lets us reach those APIs.

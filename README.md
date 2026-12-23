@@ -1,14 +1,33 @@
 # Cool Launcher
 
-An Android home screen built with Jetpack Compose and Material 3 Expressive. It has
-big clock faces, a music card with a live bars visualizer, and no bottom tray.
+A cyberpunk Android home screen, built with Jetpack Compose. High tech, low life: the city on
+your home screen is run by your phone, and everything in it wants something from you.
 
 <p>
-  <img src="screenshots/home_tall_playing.png" width="180" alt="Expressive look: tall clock with music playing">
-  <img src="screenshots/neon_hud_playing.png" width="180" alt="Neon look: HUD clock with LED music meter">
-  <img src="screenshots/drawer_groups.png" width="180" alt="Drawer with app groups as cards">
-  <img src="screenshots/drawer_neon.png" width="180" alt="Neon drawer">
+  <img src="screenshots/home_night_rain.png" width="180" alt="Home at night: health and RAM panel, clock, hologram ad, corporate tower over the slums, music deck">
+  <img src="screenshots/home_critical.png" width="180" alt="Battery critical: everything turns crimson with hazard stripes">
+  <img src="screenshots/home_dusk_orbit.png" width="180" alt="Dusk with the Orbit clock">
+  <img src="screenshots/drawer_groups.png" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
+
+## What's new in 0.7
+
+The Material 3 Expressive look is gone. There is one look now, rebuilt from the ground up.
+
+- **A city run by your phone.** Battery lights the windows and fills the corporate tower's column.
+  Memory in use is the air traffic. Your weather falls on it and the hour colours it. Clearing RAM
+  blacks it out. Below the tower: patched-up shacks, tangled wires, market stalls, a wet street.
+- **Health and RAM panel**, back from 0.6 and larger, with a danger mark at 15% and the time to
+  full while charging.
+- **Targeted ads.** A hologram reads your gauges and sells you the problem. Tap for the next one;
+  the low-battery and full-memory ads open battery saver and clear RAM. Nothing leaves the phone.
+  It shows with the Skyline clock, and can be turned off.
+- **Three clocks**: Skyline, Orbit and Tower. Double-tap to switch.
+- **Drawer**: groups under neon signs in English and Kanji, large groups fold, and a strip above
+  the search bar scrubs through groups or letters.
+- **Side swipes** pull a shutter across with the app's name on it.
+- **Settings** are a full page with five tabs.
+- **City motion** runs at 30 fps, rests after a minute, stops under 15% battery, and has a switch.
 
 ## What's new in 0.6
 
@@ -19,14 +38,19 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
 - **Unlock animation without the delay** (0.6.1): the animation is prepared while the screen is off and waits behind the lock screen, so it covers home the moment you unlock.
 - **Split side swipes**: sideways swipes on the lower half of the home screen can open two other apps. Until you pick them, they do the same as the upper half.
 
-## What's new in 0.5
+## Older versions
+
+These notes describe each version as it was. The Expressive look, its clocks and its cards were
+removed in 0.7.
+
+### 0.5
 
 - **Edge bar no longer uses an accessibility service.** It's now a "display over other apps"
   overlay driven by Shizuku, so Google Pay and other UPI apps stop blocking payments. Back,
   home, recents and app switch are sent through Shizuku. It also runs as a foreground service,
   so it survives aggressive background killing and comes back after a reboot.
 
-## What's new in 0.4 (Night City look)
+### 0.4 (Night City look)
 
 - **Health and RAM bars.** Battery is a health bar, with battery temperature cells under it and
   "current max" beside it. Every ten seconds it glitches in one of five ways. Below it, RAM
@@ -46,7 +70,7 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
 - **Street names**, each with a plain description: Ripperdoc (settings), Vault (hidden apps),
   Inventory (drawer), Radioport (music), Patches (updates).
 
-## What's new in 0.3
+### 0.3
 
 - **Two looks.** *Expressive* (Material 3, the default) or *Neon*, a dark, minimal HUD style
   with cut corners and one bright accent (Acid, Ice or Blood). Settings → Look.
@@ -64,7 +88,7 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
   system settings, Shizuku, the microphone and installing updates.
 - **Edge bar without Shizuku** now lists your recent apps from usage access.
 
-## What's new in 0.2
+### 0.2
 
 - **Edge bar.** A thin handle on the right edge replaces the gesture bar:
   - Slide up or down on it to scrub through recent apps, then let go to switch.
@@ -94,7 +118,7 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
 - **120 Hz.** The launcher asks for the display's highest refresh rate.
 - **Updates.** Settings → Updates checks this repo's GitHub releases and installs new versions.
 
-## What's in 0.1
+### 0.1
 
 - Tall, Dial and Wide clock faces in Roboto Flex. Tap the clock for alarms.
 - A music card for whatever is playing, with a live bars visualizer.
@@ -103,7 +127,7 @@ big clock faces, a music card with a live bars visualizer, and no bottom tray.
 
 ## Install
 
-1. Install `base.apk`.
+1. Install [`dist/CoolLauncher.apk`](dist/CoolLauncher.apk).
 2. Press Home and choose **Cool Launcher**, or long-press the home screen → **Make default**.
 3. Allow **notification access** from the music card so it can show what's playing.
    Notifications aren't read.
@@ -132,4 +156,4 @@ Screenshots are rendered on the JVM with Robolectric and Roborazzi:
 ./gradlew :app:testDebugUnitTest
 ```
 
-Roboto Flex, Chakra Petch and JetBrains Mono are licensed under the SIL Open Font License; see `licenses/`.
+Tektur and Chakra Petch are licensed under the SIL Open Font License; see `licenses/`.

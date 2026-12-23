@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 
 data class WeatherNow(val condition: String, val tempC: Int, val fetchedAt: Long, val place: String = "")
 
-/** A place picked from the search, e.g. "Vastrapur, Gujarat, India". */
+/** A place picked from the search, e.g. "Shibuya, Tokyo, Japan". */
 data class Place(val name: String, val detail: String, val lat: Double, val lon: Double) {
     fun encode() = "${name.replace('|', ' ')}|$lat|$lon"
 
@@ -39,8 +39,8 @@ object Weather {
     }
 
     /**
-     * Finds places by name. "Vastrapur, Ahmedabad" searches for "Vastrapur" and prefers results
-     * whose region or country mentions "Ahmedabad".
+     * Finds places by name. "Shibuya, Tokyo" searches for "Shibuya" and prefers results
+     * whose region or country mentions "Tokyo".
      */
     suspend fun search(query: String): List<Place> = withContext(Dispatchers.IO) {
         val parts = query.split(',').map { it.trim() }.filter { it.isNotEmpty() }

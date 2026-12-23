@@ -26,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -33,8 +35,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -52,15 +54,16 @@ import kotlinx.coroutines.delay
 import kotlin.random.Random
 
 /*
- * The Neon look: near-black panels, one loud accent, hairline frames with cut corners,
- * condensed display type and monospaced readouts. Motion is quick and digital: text
- * decodes into place, digits glitch when they change, a faint scan line drifts down.
+ * The look: a city at street level. Ink-dark ground, lit signs, plates cut at 45 degrees.
+ * Tektur is the voice of signs and digits; Chakra Petch is for anything you read. Colour means
+ * something wherever it appears: the phone's state, or which group an app belongs to.
+ * Motion answers a touch or an event, then stops.
  */
 
 /**
  * What the phone is doing, which in the Auto palette decides the colours:
- * Nominal (acid yellow and cyan), Critical (low battery or running hot: crimson, hazard
- * stripes, jittery scan lines) and Netrunner (late at night: dim emerald, no bloom).
+ * Nominal (acid yellow and cyan), Critical (low battery or running hot: crimson and hazard
+ * stripes) and Netrunner (late at night: dim emerald, no bloom).
  */
 enum class NeonMode { Nominal, Critical, Netrunner }
 
@@ -87,48 +90,52 @@ data class NeonColors(
 fun neonColors(accent: Accent, mode: NeonMode = NeonMode.Nominal): NeonColors {
     val base = NeonColors(
         accent = Color(0xFFFCEE09), onAccent = Color(0xFF050505), signal = Color(0xFF00F0FF), alert = Color(0xFFFF003C),
-        bg = Color(0xFF050505), panel = Color(0xFF0C0D10), panelHi = Color(0xFF16181D), line = Color(0xFF2A2D33),
-        text = Color(0xFFE9E7E2), dim = Color(0xFF7C818B),
+        bg = Color(0xFF060A14), panel = Color(0xFF0D1422), panelHi = Color(0xFF172136), line = Color(0xFF2C3A57),
+        text = Color(0xFFEDF3FF), dim = Color(0xFF93A2BF),
     )
     return when (accent) {
         Accent.Auto -> when (mode) {
             NeonMode.Nominal -> base
             NeonMode.Critical -> base.copy(
-                accent = Color(0xFFFF003C), signal = Color(0xFFFF5C7A), alert = Color(0xFFFCEE09),
-                panel = Color(0xFF120508), panelHi = Color(0xFF1E0A0F), line = Color(0xFF4A1420), mode = mode,
+                accent = Color(0xFFFF2B55), signal = Color(0xFFFF8296), alert = Color(0xFFFCEE09),
+                bg = Color(0xFF0B0407), panel = Color(0xFF17070C), panelHi = Color(0xFF270C14), line = Color(0xFF561A28),
+                text = Color(0xFFFFEDEF), dim = Color(0xFFC28C96), mode = mode,
             )
             NeonMode.Netrunner -> base.copy(
                 accent = Color(0xFF00C47A), signal = Color(0xFF0F8F72), alert = Color(0xFF9E3550), onAccent = Color(0xFF000000),
-                bg = Color(0xFF000000), panel = Color(0xFF040807), panelHi = Color(0xFF0A120F), line = Color(0xFF15261F),
-                text = Color(0xFFA9B8B0), dim = Color(0xFF55645C), mode = mode,
+                bg = Color(0xFF010403), panel = Color(0xFF050B09), panelHi = Color(0xFF0B1613), line = Color(0xFF1A3029),
+                text = Color(0xFFA9BDB3), dim = Color(0xFF6B8076), mode = mode,
             )
         }
         Accent.Acid -> base
         Accent.Ice -> base.copy(accent = Color(0xFF00F0FF), signal = Color(0xFFFF3FD2))
-        Accent.Blood -> base.copy(accent = Color(0xFFFF003C), signal = Color(0xFFFCEE09), alert = Color(0xFFFCEE09))
+        Accent.Blood -> base.copy(accent = Color(0xFFFF2B55), signal = Color(0xFFFCEE09), alert = Color(0xFFFCEE09))
     }
 }
 
 val LocalNeon = staticCompositionLocalOf { neonColors(Accent.Acid) }
 
 object NeonType {
-    /** Chakra Petch: its letters have 45° cut corners, like every panel in this look. */
-    val display = FontFamily(
+    private fun tektur(weight: Int, width: Float = 100f) = Font(
+        R.font.tektur, FontWeight(weight),
+        variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.width(width)),
+    )
+    /** Tektur: squared, cut-corner letters. Signs, digits and titles. */
+    val display = FontFamily(tektur(500), tektur(600), tektur(700), tektur(900))
+    /** The same face at its narrowest, for the giant clock. */
+    val narrow = FontFamily(tektur(700, 75f), tektur(900, 75f))
+    /** Chakra Petch: everything you read rather than glance at. Squared like Tektur, but quiet. */
+    val body = FontFamily(
         Font(R.font.chakra_petch_medium, FontWeight.Medium),
         Font(R.font.chakra_petch_semibold, FontWeight.SemiBold),
         Font(R.font.chakra_petch_bold, FontWeight.Bold),
     )
-    val mono = FontFamily(
-        Font(R.font.jetbrains_mono, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
-        Font(R.font.jetbrains_mono, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
-        Font(R.font.jetbrains_mono, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
-    )
 
-    /** Small uppercase readout, the "HUD" voice. */
-    val readout = TextStyle(fontFamily = mono, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 1.2.sp)
-    val readoutLarge = readout.copy(fontSize = 13.sp, letterSpacing = 1.sp)
-    val title = TextStyle(fontFamily = display, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 28.sp, letterSpacing = 0.5.sp)
-    val label = TextStyle(fontFamily = display, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.4.sp)
+    /** Small print: meters, hints, times. */
+    val readout = TextStyle(fontFamily = body, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.2.sp, fontFeatureSettings = "tnum")
+    val readoutLarge = readout.copy(fontSize = 14.sp, lineHeight = 19.sp)
+    val title = TextStyle(fontFamily = display, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 28.sp)
+    val label = TextStyle(fontFamily = body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
 }
 
 private fun neonScheme(c: NeonColors): ColorScheme = darkColorScheme(
@@ -143,7 +150,7 @@ private fun neonScheme(c: NeonColors): ColorScheme = darkColorScheme(
     surfaceVariant = c.panelHi, onSurfaceVariant = c.dim,
     surfaceContainerLowest = c.bg, surfaceContainerLow = c.panel,
     surfaceContainer = c.panel, surfaceContainerHigh = c.panelHi,
-    surfaceContainerHighest = Color(0xFF20242B),
+    surfaceContainerHighest = lerp(c.panelHi, c.line, 0.4f),
     inverseSurface = c.text, inverseOnSurface = c.bg,
     outline = c.line, outlineVariant = c.line,
     primaryFixed = c.accent, primaryFixedDim = c.accent, onPrimaryFixed = c.onAccent, onPrimaryFixedVariant = c.panelHi,
@@ -152,24 +159,24 @@ private fun neonScheme(c: NeonColors): ColorScheme = darkColorScheme(
 
 private fun neonTypography(): Typography {
     val base = Typography()
-    fun TextStyle.d(size: Int, w: FontWeight = FontWeight.SemiBold) = copy(fontFamily = NeonType.display, fontWeight = w, fontSize = size.sp)
-    fun TextStyle.m() = copy(fontFamily = NeonType.mono, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp)
+    fun TextStyle.d(size: Int, w: Int = 700) = copy(fontFamily = NeonType.display, fontWeight = FontWeight(w), fontSize = size.sp, lineHeight = (size * 1.2f).sp, letterSpacing = 0.sp)
+    fun TextStyle.b(size: Int, w: Int = 400) = copy(fontFamily = NeonType.body, fontWeight = FontWeight(w), fontSize = size.sp, lineHeight = (size * 1.3f).sp, letterSpacing = 0.sp)
     return base.copy(
-        displayLarge = base.displayLarge.d(57, FontWeight.Bold),
-        displayMedium = base.displayMedium.d(45, FontWeight.Bold),
-        displaySmall = base.displaySmall.d(36, FontWeight.Bold),
-        headlineLarge = base.headlineLarge.d(32, FontWeight.Bold),
-        headlineMedium = base.headlineMedium.d(28, FontWeight.Bold),
-        headlineSmall = base.headlineSmall.d(24, FontWeight.Bold),
-        titleLarge = base.titleLarge.d(22, FontWeight.Bold),
-        titleMedium = base.titleMedium.d(17),
-        titleSmall = base.titleSmall.d(15),
-        bodyLarge = base.bodyLarge.d(17, FontWeight.Medium),
-        bodyMedium = base.bodyMedium.d(15, FontWeight.Medium),
-        bodySmall = base.bodySmall.d(13, FontWeight.Medium),
-        labelLarge = base.labelLarge.m(),
-        labelMedium = base.labelMedium.m(),
-        labelSmall = base.labelSmall.m(),
+        displayLarge = base.displayLarge.d(57),
+        displayMedium = base.displayMedium.d(45),
+        displaySmall = base.displaySmall.d(36),
+        headlineLarge = base.headlineLarge.d(32),
+        headlineMedium = base.headlineMedium.d(28),
+        headlineSmall = base.headlineSmall.d(23),
+        titleLarge = base.titleLarge.d(20),
+        titleMedium = base.titleMedium.b(17, 600),
+        titleSmall = base.titleSmall.b(15, 600),
+        bodyLarge = base.bodyLarge.b(17),
+        bodyMedium = base.bodyMedium.b(15),
+        bodySmall = base.bodySmall.b(14),
+        labelLarge = base.labelLarge.b(15, 600),
+        labelMedium = base.labelMedium.b(13, 500),
+        labelSmall = base.labelSmall.b(12, 500),
     )
 }
 
@@ -193,81 +200,100 @@ fun NeonTheme(accent: Accent, mode: NeonMode = NeonMode.Nominal, content: @Compo
 /** A panel cut on two opposite corners: top-start and bottom-end. */
 fun chamfer(cut: Dp) = CutCornerShape(topStart = cut, bottomEnd = cut)
 
+/** Diagonal warning stripes, for the critical state only. */
+fun Modifier.hazard(color: Color, step: Dp = 9.dp): Modifier = drawWithCache {
+    val w = step.toPx()
+    val path = Path().apply {
+        var x = -size.height
+        while (x < size.width) {
+            moveTo(x, size.height); lineTo(x + size.height, 0f); lineTo(x + size.height + w / 2, 0f); lineTo(x + w / 2, size.height); close()
+            x += w
+        }
+    }
+    onDrawBehind { clipRect { drawPath(path, color) } }
+}
+
 /**
- * A hairline chamfered frame with bright corner brackets on the two square corners
- * and a short accent tick on the cut ones.
+ * The colours of the street's signs. Each drawer group owns one, so you find it by colour
+ * before you read it. The critical and late-night palettes pull them toward their own hue.
  */
-fun Modifier.hudFrame(
-    line: Color,
-    accent: Color,
-    cut: Dp = 14.dp,
-    fill: Color = Color.Transparent,
-    bracket: Dp = 14.dp,
-    hazard: Boolean = false,
-): Modifier = drawWithCache {
-    val c = cut.toPx()
-    val b = bracket.toPx()
+private val signHues = listOf(
+    0xFFFFB02E, 0xFFFF5C93, 0xFFB6FF3C, 0xFFFF7A3D, 0xFFB79CFF, 0xFFFCEE09, 0xFF5CB2FF, 0xFF3DFFB5,
+    0xFFFF6B5E, 0xFF00F0FF, 0xFFE8D3A0, 0xFF7DE36B, 0xFF7FA8FF, 0xFFA9BAD6, 0xFFD88BFF,
+).map { Color(it) }
+
+fun NeonColors.sign(i: Int): Color {
+    val hue = signHues[Math.floorMod(i, signHues.size)]
+    return when (mode) {
+        NeonMode.Nominal -> hue
+        NeonMode.Critical -> lerp(hue, accent, 0.72f)
+        NeonMode.Netrunner -> lerp(lerp(hue, accent, 0.6f), Color.Black, 0.28f)
+    }
+}
+
+/** The two misregistered inks behind headline type. They follow the phone's state like everything else. */
+val NeonColors.ghostA get() = (if (mode == NeonMode.Nominal) Color(0xFFFF2E88) else alert).copy(alpha = 0.9f)
+val NeonColors.ghostB get() = signal.copy(alpha = 0.9f)
+
+/** A headline printed out of register. */
+@Composable
+fun ChromaText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+    val c = LocalNeon.current
+    fun ghost(ink: Color, dx: Float) = Modifier.drawWithContent { translate(left = dx.dp.toPx()) { this@drawWithContent.drawContent() } } to ink
+    Box(modifier) {
+        for ((m, ink) in listOf(ghost(c.ghostA, -1.6f), ghost(c.ghostB, 1.6f))) Text(text, style = style, color = ink, maxLines = 1, modifier = m.clearAndSetSemantics {})
+        Text(text, style = style, color = color, maxLines = 1)
+    }
+}
+
+/**
+ * Salvaged hardware: a dark steel plate cut at two corners, riveted on, scratched from use,
+ * with heavy brackets where it's been reinforced.
+ */
+fun Modifier.chassis(c: NeonColors, cut: Dp = 16.dp): Modifier = drawWithCache {
+    val k = cut.toPx()
     val w = size.width
     val h = size.height
-    val hair = 1.dp.toPx()
-    val thick = 2.dp.toPx()
-    val outline = Path().apply {
-        moveTo(c, 0f); lineTo(w, 0f); lineTo(w, h - c); lineTo(w - c, h); lineTo(0f, h); lineTo(0f, c); close()
-    }
+    val u = 1.dp.toPx()
+    val plate = Path().apply { moveTo(k, 0f); lineTo(w, 0f); lineTo(w, h - k); lineTo(w - k, h); lineTo(0f, h); lineTo(0f, k); close() }
+    val r = Random(9)
+    // Fixed wear: short scuffs, denser toward the bottom edge where hands go.
+    val scuffs = List(26) { val x = r.nextFloat() * w; val y = h * (1f - r.nextFloat() * r.nextFloat()); val l = (4 + r.nextInt(22)) * u; floatArrayOf(x, y, x + l, y - l * (0.15f + r.nextFloat() * 0.4f), 0.04f + r.nextFloat() * 0.10f) }
     onDrawBehind {
-        if (fill != Color.Transparent) drawPath(outline, fill)
-        if (hazard) {
-            // Critical: a band of warning stripes along the top edge instead of a smooth border.
-            val band = 5.dp.toPx()
-            val step = 9.dp.toPx()
-            clipRect(left = c, top = 0f, right = w, bottom = band) {
-                var x = c - band
-                while (x < w) {
-                    drawPath(Path().apply { moveTo(x, band); lineTo(x + band, 0f); lineTo(x + band + step / 2, 0f); lineTo(x + step / 2, band); close() }, accent)
-                    x += step
-                }
-            }
+        drawPath(plate, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(lerp(c.panel, c.bg, 0.15f).copy(alpha = 0.90f), c.bg.copy(alpha = 0.94f))))
+        clipPath(plate) {
+            for (s in scuffs) drawLine(c.text.copy(alpha = s[4]), Offset(s[0], s[1]), Offset(s[2], s[3]), 0.8f * u)
         }
-        drawPath(outline, line, style = Stroke(hair))
-        // Square corners: brackets.
-        drawLine(accent, Offset(w - b, 0f), Offset(w, 0f), thick)
-        drawLine(accent, Offset(w, 0f), Offset(w, b), thick)
-        drawLine(accent, Offset(0f, h - b), Offset(0f, h), thick)
-        drawLine(accent, Offset(0f, h), Offset(b, h), thick)
-        // Cut corners: a tick along the diagonal.
-        val t = c * 0.55f
-        drawLine(accent, Offset(c * 0.5f - t * 0.35f, c * 0.5f + t * 0.35f), Offset(c * 0.5f + t * 0.35f, c * 0.5f - t * 0.35f), thick, StrokeCap.Square)
-        drawLine(accent, Offset(w - c * 0.5f - t * 0.35f, h - c * 0.5f + t * 0.35f), Offset(w - c * 0.5f + t * 0.35f, h - c * 0.5f - t * 0.35f), thick, StrokeCap.Square)
+        drawPath(plate, c.line, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * u))
+        val b = 20 * u
+        val t = 2.5f * u
+        drawLine(c.accent, Offset(w - b, t / 2), Offset(w, t / 2), t); drawLine(c.accent, Offset(w - t / 2, 0f), Offset(w - t / 2, b), t)
+        drawLine(c.accent, Offset(0f, h - t / 2), Offset(b, h - t / 2), t); drawLine(c.accent, Offset(t / 2, h), Offset(t / 2, h - b), t)
+        drawLine(c.accent, Offset(k * 0.15f, k * 0.85f), Offset(k * 0.85f, k * 0.15f), t); drawLine(c.accent, Offset(w - k * 0.85f, h - k * 0.15f), Offset(w - k * 0.15f, h - k * 0.85f), t)
+        for (at in listOf(Offset(k + 4 * u, 9 * u), Offset(w - 10 * u, 10 * u), Offset(10 * u, h - 10 * u), Offset(w - k - 4 * u, h - 9 * u))) {
+            drawCircle(lerp(c.line, c.text, 0.25f), 2.6f * u, at)
+            drawLine(c.bg, Offset(at.x - 1.7f * u, at.y - 1.1f * u), Offset(at.x + 1.7f * u, at.y + 1.1f * u), u)
+        }
     }
 }
 
-/** Faint horizontal scan lines, every [gap]. */
-fun Modifier.scanlines(color: Color, gap: Dp = 3.dp): Modifier = drawWithContent {
-    drawContent()
-    val g = gap.toPx()
-    var y = 0f
-    while (y < size.height) {
-        drawLine(color, Offset(0f, y), Offset(size.width, y), 1f)
-        y += g
-    }
-}
-
-/** A soft bright band that drifts down the screen every few seconds. */
+/** Busy: a hexagon with one lit edge running round it. */
 @Composable
-fun ScanSweep(color: Color, modifier: Modifier = Modifier, periodMs: Int = 7000) {
-    val t by rememberInfiniteTransition(label = "sweep").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(periodMs, easing = LinearEasing), RepeatMode.Restart), label = "sweepT",
+fun HexSpinner(modifier: Modifier = Modifier) {
+    val c = LocalNeon.current
+    val t by rememberInfiniteTransition(label = "hex").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "hexT",
     )
-    Box(
-        modifier.drawWithContent {
-            val band = 140.dp.toPx()
-            val y = -band + (size.height + band * 2) * t
-            drawRect(
-                Brush.verticalGradient(listOf(Color.Transparent, color, Color.Transparent), startY = y, endY = y + band),
-                topLeft = Offset(0f, y), size = androidx.compose.ui.geometry.Size(size.width, band),
-            )
-        },
-    )
+    Box(modifier.drawWithCache {
+        val path = hexPath(size, 3.dp.toPx())
+        val len = androidx.compose.ui.graphics.PathMeasure().apply { setPath(path, true) }.length
+        onDrawBehind {
+            val w = 3.dp.toPx()
+            drawPath(path, c.line, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+            drawPath(path, c.accent, style = androidx.compose.ui.graphics.drawscope.Stroke(w,
+                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(len * 0.22f, len * 0.78f), -len * t)))
+        }
+    })
 }
 
 private const val GLYPHS = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789#$%&*+/<>=_"

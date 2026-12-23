@@ -24,6 +24,8 @@ data class PhoneState(
     val tempC: Float = 30f,
     val ramUsed: Long = 0L,
     val ramTotal: Long = 1L,
+    /** While charging, Android's own estimate; 0 when it has none. */
+    val minutesToFull: Int = 0,
 ) {
     val ramFraction get() = (ramUsed.toFloat() / ramTotal).coerceIn(0f, 1f)
     val hot get() = tempC >= HOT_C
@@ -52,6 +54,14 @@ fun readBattery(intent: Intent?, base: PhoneState): PhoneState {
     )
 }
 
+/** Adds the time left to full, which isn't part of the battery broadcast. */
+private fun withChargeTime(context: Context, s: PhoneState): PhoneState {
+    val ms = if (!s.charging) 0L else runCatching {
+        context.getSystemService(BatteryManager::class.java)?.computeChargeTimeRemaining() ?: 0L
+    }.getOrDefault(0L)
+    return s.copy(minutesToFull = (ms / 60_000L).toInt().coerceAtLeast(0))
+}
+
 fun readRam(context: Context, base: PhoneState): PhoneState {
     val am = context.getSystemService(ActivityManager::class.java) ?: return base
     val info = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
@@ -68,7 +78,7 @@ fun rememberPhoneState(): State<PhoneState> {
     val state = remember { mutableStateOf(phoneStateNow(context)) }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) { state.value = readBattery(i, state.value) }
+            override fun onReceive(c: Context, i: Intent) { state.value = withChargeTime(c, readBattery(i, state.value)) }
         }
         context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         onDispose { runCatching { context.unregisterReceiver(receiver) } }

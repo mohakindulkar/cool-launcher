@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -61,7 +60,7 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
     ),
     PermissionItem(
         "Edge bar overlay",
-        "Lets the edge bar draw its strip over other apps (\"display over other apps\"). Back, home and recents are done through Shizuku — no accessibility service, so payment apps don't block you.",
+        "Lets the edge bar draw its strip over other apps (\"display over other apps\"). Back, home and recents are done through Shizuku, with no accessibility service, so payment apps don't block you.",
         Need.Required, Permissions.edgeOverlayGranted(context),
     ) { Permissions.startEdgeBar(context) },
     PermissionItem(
@@ -88,8 +87,8 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
                     append("Needed for the edge bar to act: back, home, recents and app switch are sent through Shizuku. It also gives the switcher the system's exact Recents list.")
                     val lim = sp.getInt("gesture_limit_value", 0)
                     if (lim > 0) append(
-                        if (lim >= 1000) "\n\nEdge back zone: full strip (${'$'}lim dp) — your phone accepted it."
-                        else "\n\nEdge back zone: only ${'$'}lim dp. Your phone (Funtouch) reverts the full-edge setting, so our back wins only in a band in the middle; the system's own edge-back covers the rest."
+                        if (lim >= 1000) "\n\nEdge back zone: full strip ($lim dp) — your phone accepted it."
+                        else "\n\nEdge back zone: only $lim dp. Your phone (Funtouch) reverts the full-edge setting, so our back wins only in a band in the middle; the system's own edge-back covers the rest."
                     )
                 }
         }),
@@ -119,7 +118,7 @@ fun PermissionsSheet(isDefaultHome: Boolean, shizuku: ShizukuState, cb: Permissi
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             Text("Permissions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             Text(
-                "Android 13 and later block accessibility and notification access for apps installed from a file. " +
+                "Android 13 and later block notification access and some other switches for apps installed from a file. " +
                     "If a switch is greyed out, open App info, tap ⋮ and choose Allow restricted settings, then try again.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -158,10 +157,10 @@ private fun PermissionRow(item: PermissionItem) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(item.title, style = MaterialTheme.typography.titleMedium)
             Text(
-                (if (item.granted) "Allowed · " else when (item.need) {
-                    Need.Required -> "Needed · "
-                    Need.Recommended -> "Recommended · "
-                    Need.Optional -> "Optional · "
+                (if (item.granted) "Allowed. " else when (item.need) {
+                    Need.Required -> "Needed. "
+                    Need.Recommended -> "Recommended. "
+                    Need.Optional -> "Optional. "
                 }) + item.why,
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant,
@@ -169,7 +168,7 @@ private fun PermissionRow(item: PermissionItem) {
         }
         if (!item.granted) {
             Spacer(Modifier.width(12.dp))
-            FilledTonalButton(onClick = item.action) { Text("Allow") }
+            Act("Allow", filled = item.need == Need.Required, onClick = item.action)
         }
     }
 }

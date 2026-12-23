@@ -24,6 +24,7 @@ object GameMode {
 
     internal fun set(on: Boolean, pkg: String?) {
         game = if (on) pkg else null
+        if (on) dev.coollauncher.ui.neon.City.release()
         _active.value = on
     }
 

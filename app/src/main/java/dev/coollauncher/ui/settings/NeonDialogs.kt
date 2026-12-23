@@ -1,6 +1,5 @@
 package dev.coollauncher.ui.settings
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,16 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -61,7 +56,7 @@ fun PlacePickerDialog(current: String, onPick: (Place) -> Unit, onClear: () -> U
                     value = query,
                     onValueChange = { query = it.replace("\n", "") },
                     singleLine = true,
-                    placeholder = { Text("e.g. Vastrapur, Ahmedabad") },
+                    placeholder = { Text("e.g. Shibuya, Tokyo") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
@@ -80,7 +75,7 @@ fun PlacePickerDialog(current: String, onPick: (Place) -> Unit, onClear: () -> U
                             headlineContent = { Text(p.name) },
                             supportingContent = { Text(p.detail) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { onPick(p); onDismiss() },
+                            modifier = Modifier.clip(dev.coollauncher.ui.neon.chamfer(8.dp)).clickable { onPick(p); onDismiss() },
                         )
                     }
                 }
@@ -129,20 +124,12 @@ fun PurgeRulesSheet(
                     val rule = if (pkg in keep) 1 else if (pkg in force) 2 else 0
                     Column(Modifier.padding(vertical = 6.dp)) {
                         ListItem(
-                            leadingContent = { Image(app.native, contentDescription = null, modifier = Modifier.size(32.dp)) },
+                            leadingContent = { dev.coollauncher.ui.components.NativeIcon(app, false, Modifier.size(34.dp)) },
                             headlineContent = { Text(app.label) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
                         val labels = listOf("Default", "Never clear", "Always clear")
-                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                            labels.forEachIndexed { i, l ->
-                                SegmentedButton(
-                                    selected = rule == i,
-                                    onClick = { onRule(pkg, i) },
-                                    shape = SegmentedButtonDefaults.itemShape(i, labels.size),
-                                ) { Text(l, maxLines = 1) }
-                            }
-                        }
+                        Choice(labels.indices.toList(), rule, { labels[it] }, { onRule(pkg, it) })
                     }
                 }
             }

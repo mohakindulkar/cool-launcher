@@ -1,0 +1,126 @@
+package dev.coollauncher
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
+import dev.coollauncher.edge.EdgeItem
+import dev.coollauncher.edge.EdgePanel
+import dev.coollauncher.edge.EdgeUiState
+import dev.coollauncher.edge.NeonBack
+import dev.coollauncher.edge.NeonRail
+import dev.coollauncher.ui.neon.LocalNeon
+import dev.coollauncher.ui.neon.MusicState
+import dev.coollauncher.ui.neon.NeonSwipeReveal
+import dev.coollauncher.ui.neon.PowerOffFx
+import dev.coollauncher.ui.neon.TargetLock
+import dev.coollauncher.ui.neon.UnlockFxFrame
+import dev.coollauncher.ui.neon.UnlockFxKind
+import dev.coollauncher.ui.neon.neonTear
+import dev.coollauncher.ui.neon.powerOffScale
+import androidx.compose.ui.test.junit4.createComposeRule
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w393dp-h873dp-night-xxhdpi")
+class FxScreenshotTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun rail(left: Boolean, hint: String? = null) = EdgeUiState().apply {
+        anchorY = 1300f
+        items = listOf(EdgeItem("Home", null, null, null)) +
+            listOf("Spotify", "WhatsApp", "Stage Z-Tune", "Chrome", "Instagram").map { EdgeItem(it, Fixtures.nativeIcon(it).asImageBitmap(), null, it) }
+        selected = 2; active = true; usingShizuku = true; railFromLeft = left; this.hint = hint
+    }
+    @Test fun edgeRail() = compose.shoot("edge_rail") { Box(Modifier.fillMaxSize()) { NeonRail(rail(false), 1f) } }
+    /** Through the real panel the overlay service shows, theme and all. */
+    @Test fun edgeRailLeft() = compose.shoot("edge_rail_left") { EdgePanel(rail(true, "Open recents once to sync")) }
+    @Test fun backHalf() = compose.shoot("edge_back_half") { Box(Modifier.fillMaxSize()) { NeonBack(0.6f, 1100f, false) } }
+    @Test fun backArmed() = compose.shoot("edge_back_armed") { Box(Modifier.fillMaxSize()) { NeonBack(1f, 1100f, true) } }
+
+    private fun reveal(p: Float, fromLeft: Boolean, name: String) = compose.shoot(name) {
+        Box(Modifier.fillMaxSize()) {
+            Fixtures.Home(music = MusicState.Idle, shift = if (fromLeft) p else -p)
+            NeonSwipeReveal(p, fromLeft, 1500f, if (fromLeft) "Google" else "Stage Z-Tune", Fixtures.nativeIcon("Z").asImageBitmap(), Icons.Rounded.RocketLaunch)
+        }
+    }
+    @Test fun revealHalf() = reveal(0.55f, true, "side_half")
+    @Test fun revealArmed() = reveal(1.0f, false, "side_armed")
+    @Test fun revealLaunch() = reveal(1.25f, true, "side_shutter")
+
+    @Test fun lockSnap() = compose.shoot("launch_lock") { Box(Modifier.fillMaxSize()) { TargetLock(Rect(420f, 1500f, 600f, 1680f), 0.3f) } }
+
+    private fun unlock(kind: UnlockFxKind, t: Float, name: String) = compose.shoot(name) {
+        Box(Modifier.fillMaxSize()) { Fixtures.Home(music = MusicState.Idle); UnlockFxFrame(kind, t, 1f) }
+    }
+    @Test fun braindanceSplit() = unlock(UnlockFxKind.Braindance, 0.3f, "unlock_braindance_split")
+    @Test fun braindanceSnap() = unlock(UnlockFxKind.Braindance, 0.66f, "unlock_braindance_snap")
+    @Test fun psychosisSpike() = unlock(UnlockFxKind.Cyberpsychosis, 0.27f, "unlock_psychosis_spike")
+    @Test fun psychosisStable() = unlock(UnlockFxKind.Cyberpsychosis, 0.72f, "unlock_psychosis_stable")
+
+    private fun powerOff(t: Float, name: String) = compose.shoot(name) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                val (sx, sy) = powerOffScale(t)
+                scaleX = sx; scaleY = sy
+                alpha = if (t > 0.62f) 0f else 1f
+            }) { Fixtures.Home(music = MusicState.Idle) }
+            PowerOffFx(t)
+        }
+    }
+    @Test fun powerOffSqueeze() = powerOff(0.3f, "poweroff_squeeze")
+    @Test fun powerOffDot() = powerOff(0.68f, "poweroff_dot")
+
+    @Test fun tear() = compose.shoot("drawer_tear") { Box(Modifier.fillMaxSize().neonTear(0.7f, LocalNeon.current)) { Fixtures.Home(music = MusicState.Idle) } }
+
+    @Test fun appIcon() {
+        compose.setContent {
+            androidx.compose.foundation.layout.Row(
+                Modifier.background(Color(0xFF2A2A2A)).padding(24.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(24.dp),
+            ) {
+                for (shape in listOf(CircleShape, RoundedCornerShape(30.dp))) {
+                    Box(Modifier.size(160.dp).clip(shape)) {
+                        // A launcher shows the middle 72 of the icon's 108 units, so scale up 1.5x.
+                        Box(Modifier.size(160.dp).scale(1.5f)) {
+                            Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.fillMaxSize())
+                            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize())
+                        }
+                    }
+                }
+                Box(Modifier.size(160.dp).clip(CircleShape).background(Color(0xFF3A3F2A))) {
+                    Box(Modifier.size(160.dp).scale(1.5f)) {
+                        Image(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.fillMaxSize(),
+                            colorFilter = ColorFilter.tint(Color(0xFFDDE6B0)))
+                    }
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage("../screenshots/app_icon.png")
+    }
+
+}

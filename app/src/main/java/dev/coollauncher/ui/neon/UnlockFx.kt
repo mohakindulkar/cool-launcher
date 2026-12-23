@@ -80,7 +80,7 @@ private val GREEN = Color(0xFF24FF6A)
 private val BLUE = Color(0xFF2A6BFF)
 
 private fun display(size: Float) = TextStyle(fontFamily = NeonType.display, fontWeight = FontWeight.Bold, fontSize = size.sp, letterSpacing = 2.sp)
-private fun mono(size: Float) = TextStyle(fontFamily = NeonType.mono, fontWeight = FontWeight.Medium, fontSize = size.sp, letterSpacing = 1.6.sp)
+private fun mono(size: Float) = TextStyle(fontFamily = NeonType.body, fontWeight = FontWeight.Medium, fontSize = size.sp, letterSpacing = 1.6.sp)
 
 private fun DrawScope.centred(m: TextMeasurer, text: String, style: TextStyle, y: Float, color: Color, dx: Float = 0f, alpha: Float = 1f, blend: BlendMode = BlendMode.SrcOver) {
     var layout = m.measure(text, style)

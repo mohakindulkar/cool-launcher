@@ -1,9 +1,15 @@
 {
-  "versionCode": 31,
-  "versionName": "0.6.3",
-  "sizeBytes": 3563969,
-  "notes": "Calmer Cyberpsychosis unlock animation",
+  "versionCode": 32,
+  "versionName": "0.7.0",
+  "sizeBytes": 2998333,
+  "notes": "Full cyberpunk rehaul: a living city, targeted ads, and the health and RAM panel back and bigger",
   "changes": [
-    "Cyberpsychosis unlock animation redesigned: a heart trace and a falling neural load, no more tearing or flashing"
+    "Expressive look removed; everything rebuilt around one cyberpunk look",
+    "The city runs on your phone: battery lights it, RAM is the traffic, your weather falls on it",
+    "Health and RAM panel is back, larger, with a 15% danger mark and time to full while charging",
+    "Hologram ads that read your gauges; tap the low battery or full memory ones to fix the problem",
+    "New drawer with neon group signs, folding groups and a scrub strip above search",
+    "New side-swipe shutter, music deck, three clocks and full-page settings",
+    "Fixed: long press or double tap on empty space was sometimes missed while home refreshed"
   ]
 }

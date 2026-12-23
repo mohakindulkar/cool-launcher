@@ -1,7 +1,6 @@
 package dev.coollauncher.ui.drawer
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +19,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
@@ -49,6 +47,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.coollauncher.data.AppInfo
+import dev.coollauncher.ui.components.NativeIcon
+import dev.coollauncher.ui.neon.chamfer
 
 /** Hidden apps: opened by long-pressing empty space in the drawer. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -58,7 +58,7 @@ fun HiddenAppsSheet(apps: List<AppInfo>, onLaunch: (AppInfo) -> Unit, onUnhide: 
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             ListItem(
                 leadingContent = { Icon(Icons.Rounded.Lock, contentDescription = null) },
-                headlineContent = { Text(if (dev.coollauncher.ui.neon.LocalNeonLook.current) "Vault" else "Hidden apps", style = MaterialTheme.typography.headlineSmall) },
+                headlineContent = { Text("Vault", style = MaterialTheme.typography.headlineSmall) },
                 supportingContent = { Text("Tap to open. Long-press to show it in the drawer again.") },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )
@@ -81,16 +81,16 @@ fun HiddenAppsSheet(apps: List<AppInfo>, onLaunch: (AppInfo) -> Unit, onUnhide: 
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(chamfer(10.dp))
                                     .combinedClickable(onLongClick = { menu = true }, onClick = { onLaunch(app) })
                                     .padding(vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Image(app.native, contentDescription = null, modifier = Modifier.size(56.dp))
+                                NativeIcon(app, false, Modifier.size(56.dp))
                                 Spacer(Modifier.height(6.dp))
                                 Text(app.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             }
-                            DropdownMenu(menu, onDismissRequest = { menu = false }, shape = RoundedCornerShape(20.dp)) {
+                            DropdownMenu(menu, onDismissRequest = { menu = false }, shape = chamfer(10.dp)) {
                                 DropdownMenuItem(text = { Text("Show in drawer") }, onClick = { menu = false; onUnhide(app) })
                             }
                         }
@@ -118,7 +118,7 @@ fun MoveToGroupDialog(app: AppInfo, current: String, groups: List<String>, onMov
                             headlineContent = { Text(g) },
                             leadingContent = { RadioButton(selected = g == selected && newName.isBlank(), onClick = null) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { selected = g; newName = "" },
+                            modifier = Modifier.clip(chamfer(8.dp)).clickable { selected = g; newName = "" },
                         )
                     }
                 }
@@ -170,10 +170,10 @@ fun AppPickerDialog(title: String, apps: List<AppInfo>, onPick: (AppInfo) -> Uni
             LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(apps, key = { it.key }) { app ->
                     ListItem(
-                        leadingContent = { Image(app.native, contentDescription = null, modifier = Modifier.size(36.dp)) },
+                        leadingContent = { NativeIcon(app, false, Modifier.size(36.dp)) },
                         headlineContent = { Text(app.label) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable { onPick(app); onDismiss() },
+                        modifier = Modifier.clip(chamfer(8.dp)).clickable { onPick(app); onDismiss() },
                     )
                 }
             }

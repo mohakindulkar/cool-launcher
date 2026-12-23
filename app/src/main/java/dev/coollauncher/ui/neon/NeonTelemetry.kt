@@ -1,7 +1,13 @@
 package dev.coollauncher.ui.neon
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,12 +23,15 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -69,114 +78,151 @@ private fun rememberFault(enabled: Boolean): Fault? {
     return fault
 }
 
+/** What the health panel is telling you, above its bar. */
+private fun healthLabel(s: PhoneState) = when {
+    s.hot && s.battery < 15 -> "Critical, running hot"
+    s.hot -> "Overheating"
+    s.charging && s.battery >= 100 -> "Health, full"
+    s.charging -> "Charging"
+    s.critical -> "Critical, plug in"
+    else -> "Health"
+}
+
 /**
- * Battery as a health bar: the charge in a framed level box, a long bar with a thin track
- * above it, a row of temperature cells below, and "current max" on the right. Every ten
- * seconds it suffers one of five faults: torn slices, a colour split, a blackout flicker,
- * scrambled digits, or a "hit" that knocks the bar down and lets it crawl back.
+ * Battery as a health panel: the charge in a cut level box, a crimson bar under a thin rail
+ * with the danger mark at 15%, temperature cells whose last few are the overheat zone, and
+ * "46 of 100" on the right. Every ten seconds it suffers one of five faults: torn slices, a
+ * colour split, a brown-out, scrambled digits, or a "hit" that knocks the bar down and lets
+ * it crawl back.
  */
 @Composable
 fun HealthBar(state: PhoneState, modifier: Modifier = Modifier, animate: Boolean = true) {
     val c = LocalNeon.current
     val fault = rememberFault(animate)
-    val sweepT by androidx.compose.animation.core.rememberInfiniteTransition(label = "charge").animateFloat(
-        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1600, easing = androidx.compose.animation.core.LinearEasing)), label = "sweep",
-    )
     val measurer = rememberTextMeasurer()
+    // A sliver of light runs along the bar while charging. It ticks only then.
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(state.charging, animate) {
+        if (state.charging && animate) while (true) { sweep.snapTo(0f); sweep.animateTo(1f, tween(1700, easing = LinearEasing)); delay(500) }
+        else sweep.snapTo(0f)
+    }
     val fill = if (c.mode == NeonMode.Nominal) c.alert else c.accent
     val seed = ((fault?.t ?: 0f) * 30).toInt()
     val r = Random(seed + (fault?.kind ?: 0) * 100)
     val scramble = fault?.kind == 3
-    val levelText = if (scramble) r.nextInt(10, 99).toString() else state.battery.toString()
-    val label = when {
-        state.charging -> "HEALTH // CHARGING"
-        state.critical && state.hot -> "HEALTH // OVERHEAT"
-        state.critical -> "HEALTH // CRITICAL"
-        else -> "HEALTH"
-    }
+    val level = (if (scramble) r.nextInt(10, 99) else state.battery).toString()
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .graphicsLayer {
-                alpha = if (fault?.kind == 2) (if ((fault.t * 14).toInt() % 2 == 0) 0.15f else 1f) else 1f
-            }
+            .height(70.dp)
+            .graphicsLayer { alpha = if (fault?.kind == 2 && (fault.t * 9).toInt() % 3 == 0) 0.35f else 1f }
             .semantics { contentDescription = "Battery ${state.battery} percent${if (state.charging) ", charging" else ""}, ${state.tempC.toInt()} degrees" },
     ) {
-        val box = 44.dp.toPx()
-        val boxH = 36.dp.toPx()
-        val top = 16.dp.toPx()
-        val readW = 96.dp.toPx()
-        val x0 = box + 10.dp.toPx()
-        val x1 = size.width - readW
+        val u = 1.dp.toPx()
+        val box = 50 * u
+        val boxH = 44 * u
+        val top = 20 * u
+        val x0 = box + 12 * u
+        val x1 = size.width - 96 * u
         val barW = x1 - x0
+        val barTop = top + 6 * u
+        val barH = 16 * u
+        val cut = 7 * u
+
+        /** The bar's shape up to [to], with its far end cut at 45 degrees. */
+        fun bar(to: Float) = Path().apply {
+            val b = x0 + barW * to.coerceIn(0f, 1f)
+            val k = cut.coerceAtMost(b - x0)
+            moveTo(x0, barTop); lineTo(b, barTop); lineTo(b, barTop + barH - k); lineTo(b - k, barTop + barH); lineTo(x0, barTop + barH); close()
+        }
 
         fun body() {
-            // Level box, cut on one corner.
-            val cut = 8.dp.toPx()
-            val boxPath = Path().apply {
-                moveTo(0f, top); lineTo(box - cut, top); lineTo(box, top + cut); lineTo(box, top + boxH); lineTo(0f, top + boxH); close()
+            // Level box.
+            val k = 10 * u
+            val plate = Path().apply {
+                moveTo(0f, top); lineTo(box - k, top); lineTo(box, top + k); lineTo(box, top + boxH); lineTo(k, top + boxH); lineTo(0f, top + boxH - k); close()
             }
-            drawPath(boxPath, c.signal.copy(alpha = 0.12f))
-            drawPath(boxPath, c.signal, style = Stroke(1.dp.toPx()))
-            val lv = measurer.measure(levelText, TextStyle(fontFamily = NeonType.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = c.signal))
-            drawText(lv, topLeft = Offset((box - lv.size.width) / 2, top + (boxH - lv.size.height) / 2))
-
-            // Label above the bar.
-            val lab = measurer.measure(label, NeonType.readout.copy(fontSize = 9.sp, color = if (state.critical) c.accent else c.dim))
-            drawText(lab, topLeft = Offset(x0, 0f))
-
-            // Thin track above the bar: full length, the "max".
-            drawRect(c.signal.copy(alpha = 0.8f), Offset(x0, top), Size(barW, 2.dp.toPx()))
-            // The bar.
-            val barTop = top + 5.dp.toPx()
-            val barH = 13.dp.toPx()
-            drawRect(c.line.copy(alpha = 0.6f), Offset(x0, barTop), Size(barW, barH))
-            var frac = state.battery / 100f
-            if (scramble) frac = r.nextFloat()
-            if (fault?.kind == 4) {
-                // Took a hit: the bar drops, a white chunk marks the loss and drains away.
-                val t = fault.t
-                val loss = 0.22f * (1f - t)
-                val shown = (frac - loss).coerceAtLeast(0f)
-                drawRect(fill, Offset(x0, barTop), Size(barW * shown, barH))
-                drawRect(Color.White.copy(alpha = 0.85f * (1f - t)), Offset(x0 + barW * shown, barTop), Size(barW * (frac - shown), barH))
-            } else {
-                drawRect(fill, Offset(x0, barTop), Size(barW * frac, barH))
-            }
-            // Charging: a bright sliver sweeps along the filled part.
+            drawPath(plate, lerp(c.bg, c.signal, 0.16f).copy(alpha = 0.85f))
+            drawPath(plate, c.signal, style = Stroke(1.5f * u))
             if (state.charging) {
-                val sweep = sweepT
-                drawRect(Color.White.copy(alpha = 0.35f), Offset(x0 + barW * frac * sweep, barTop), Size(6.dp.toPx(), barH))
+                val bx = box / 2 - 8 * u
+                val by = top + boxH / 2 - 14 * u
+                drawPath(Path().apply {
+                    moveTo(bx + 11 * u, by); lineTo(bx, by + 16 * u); lineTo(bx + 7 * u, by + 16 * u)
+                    lineTo(bx + 5 * u, by + 28 * u); lineTo(bx + 16 * u, by + 11 * u); lineTo(bx + 9 * u, by + 11 * u); close()
+                }, c.signal)
+            } else {
+                val lv = measurer.measure(level, TextStyle(fontFamily = NeonType.display, fontWeight = FontWeight.Bold, fontSize = 23.sp, color = c.signal))
+                drawText(lv, topLeft = Offset((box - lv.size.width) / 2, top + (boxH - lv.size.height) / 2))
             }
 
-            // Temperature cells under the bar.
-            val cells = 26
-            val gap = 2.dp.toPx()
-            val cw = (barW * 0.62f - gap * (cells - 1)) / cells
-            val lit = ((state.tempC / 50f) * cells).toInt().coerceIn(0, cells)
-            val cellTop = barTop + barH + 5.dp.toPx()
+            // State on the left, time to full on the right while charging.
+            val lab = measurer.measure(healthLabel(state), NeonType.readout.copy(fontWeight = FontWeight.SemiBold, color = if (state.critical) c.accent else c.text))
+            drawText(lab, topLeft = Offset(x0, top - lab.size.height - 1 * u))
+            if (state.charging && state.minutesToFull > 0) {
+                val m = state.minutesToFull
+                val eta = measurer.measure("Full in " + if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m", NeonType.readout.copy(color = c.signal))
+                drawText(eta, topLeft = Offset(size.width - eta.size.width, top - eta.size.height - 1 * u))
+            }
+
+            // The rail: full length, with ticks at the ends and the danger mark at 15%.
+            drawRect(c.signal, Offset(x0, top), Size(barW, 2 * u))
+            drawRect(c.signal, Offset(x1 - 2 * u, top), Size(2 * u, 6 * u))
+            drawRect(c.alert, Offset(x0 + barW * 0.15f - u, top), Size(2 * u, 6 * u))
+
+            drawPath(bar(1f), lerp(c.bg, c.text, 0.13f).copy(alpha = 0.80f))
+            if (state.critical) clipPath(bar(1f)) {
+                // What's gone is taped off with hazard stripes.
+                var x = x0 - barH
+                while (x < x1 + barH) {
+                    drawLine(c.accent.copy(alpha = 0.55f), Offset(x, barTop + barH), Offset(x + barH, barTop), 5 * u)
+                    x += 13 * u
+                }
+            }
+            val frac = if (scramble) r.nextFloat() else state.battery / 100f
+            val shown = if (fault?.kind == 4) (frac - 0.22f * (1f - fault.t)).coerceAtLeast(0.02f) else frac.coerceAtLeast(0.02f)
+            // Took a hit: a white chunk marks the loss and drains away.
+            if (fault?.kind == 4) drawPath(bar(frac), Color.White.copy(alpha = 0.85f * (1f - fault.t)))
+            if (state.critical) drawPath(bar(shown + 0.015f), c.bg)
+            drawPath(bar(shown), Brush.horizontalGradient(listOf(lerp(fill, c.bg, 0.38f), fill), x0, x0 + barW * shown))
+            clipPath(bar(shown)) {
+                drawRect(Color.White.copy(alpha = 0.30f), Offset(x0, barTop), Size(barW, 2 * u))
+                for (i in 1..9) drawRect(c.bg.copy(alpha = 0.55f), Offset(x0 + barW * i / 10f - u / 2, barTop), Size(1.5f * u, barH))
+                if (sweep.value > 0f) drawRect(Color.White.copy(alpha = 0.55f * (1f - sweep.value)), Offset(x0 + barW * shown * sweep.value, barTop), Size(8 * u, barH))
+            }
+
+            // Temperature: one cell per two degrees, the last few framed as the overheat zone.
+            val cells = 25
+            val gap = 2 * u
+            val cw = (barW * 0.74f - gap * (cells - 1)) / cells
+            val cy = barTop + barH + 6 * u
+            val ch = 10 * u
+            val lit = (state.tempC / 2f).toInt().coerceIn(0, cells)
+            val danger = (PhoneState.HOT_C / 2f).toInt()
             for (i in 0 until cells) {
-                val col = if (i < lit) (if (state.hot) c.alert else c.signal) else c.line.copy(alpha = 0.6f)
-                drawRect(col, Offset(x0 + i * (cw + gap), cellTop), Size(cw, 9.dp.toPx()))
+                val on = i < lit
+                val hue = if (i >= danger) c.alert else c.signal
+                drawRect(if (on) hue else lerp(c.bg, hue, 0.28f), Offset(x0 + i * (cw + gap), cy), Size(cw, ch))
             }
-            val temp = measurer.measure("${state.tempC.toInt()}°C", NeonType.readout.copy(fontSize = 9.sp, color = if (state.hot) c.alert else c.dim))
-            drawText(temp, topLeft = Offset(x0 + cells * (cw + gap) + 6.dp.toPx(), cellTop - 1.dp.toPx()))
+            val temp = measurer.measure("${state.tempC.toInt()}°C", NeonType.readout.copy(fontWeight = FontWeight.SemiBold, color = if (state.hot) c.alert else c.text))
+            drawText(temp, topLeft = Offset(x0 + cells * (cw + gap) + 5 * u, cy + ch / 2 - temp.size.height / 2))
 
-            // Readout: current and max.
-            val cur = measurer.measure(levelText, TextStyle(fontFamily = NeonType.display, fontWeight = FontWeight.Medium, fontSize = 30.sp, color = fill))
-            val max = measurer.measure("100", TextStyle(fontFamily = NeonType.display, fontWeight = FontWeight.Medium, fontSize = 17.sp, color = fill.copy(alpha = 0.7f)))
-            val rx = x1 + 12.dp.toPx()
-            drawText(cur, topLeft = Offset(rx, top - 6.dp.toPx()))
-            drawText(max, topLeft = Offset(rx + cur.size.width + 6.dp.toPx(), top + cur.size.height - max.size.height - 10.dp.toPx()))
+            // Current of max.
+            val cur = measurer.measure(level, TextStyle(fontFamily = NeonType.display, fontWeight = FontWeight.SemiBold, fontSize = if (level.length > 2) 27.sp else 34.sp, color = fill))
+            val max = measurer.measure("100", TextStyle(fontFamily = NeonType.display, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = lerp(c.bg, fill, 0.75f)))
+            val base = barTop + barH + 5 * u
+            val rx = size.width - max.size.width
+            if (level != "100") drawText(max, topLeft = Offset(rx, base - max.firstBaseline))
+            val right = if (level != "100") rx - 5 * u else size.width
+            drawText(cur, topLeft = Offset(right - cur.size.width, base - cur.firstBaseline))
         }
 
         when (fault?.kind) {
             0 -> { // Torn slices.
-                val slices = 6
+                val slices = 5
                 val sh = size.height / slices
                 for (i in 0 until slices) {
-                    val dx = if (r.nextFloat() < 0.5f) r.nextInt(-24, 25).dp.toPx() * (1f - fault.t) else 0f
+                    val dx = if (r.nextFloat() < 0.5f) r.nextInt(-18, 19).dp.toPx() * (1f - fault.t) else 0f
                     clipRect(top = i * sh, bottom = (i + 1) * sh) { translate(left = dx) { body() } }
                 }
             }
@@ -201,9 +247,9 @@ private fun DrawScope.tinted(color: Color, block: DrawScope.() -> Unit) {
 }
 
 /**
- * Memory in use as RAM cells, like a deck's RAM: one cell per slice of total memory.
- * Tap it to clear background apps ([onClick]); while [purging] the cells sweep, then
- * [message] (for example "FREED 1.2 GB") stands in for the readout for a moment.
+ * Memory in use as a deck's RAM: outlined cells that fill up, the last ones turning red when
+ * it's nearly full. Tap to stop background apps ([onClick]); while [purging] a pulse runs
+ * along the cells, then [message] (for example "Freed 1.2 GB") stands in for a moment.
  */
 @Composable
 fun RamBar(
@@ -216,47 +262,60 @@ fun RamBar(
     val c = LocalNeon.current
     val measurer = rememberTextMeasurer()
     val gb = { b: Long -> "%.1f".format(b / 1_073_741_824f) }
-    val sweep by androidx.compose.animation.core.rememberInfiniteTransition(label = "purge").animateFloat(
-        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(420, easing = androidx.compose.animation.core.LinearEasing)), label = "purgeT",
-    )
+    // Only ticks while a purge runs; an always-on transition would redraw home for nothing.
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(purging) {
+        if (purging) while (true) { sweep.snapTo(0f); sweep.animateTo(1f, tween(520, easing = LinearEasing)) }
+    }
     Canvas(
-        modifier.fillMaxWidth().height(28.dp)
-            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Clear background apps", onClick = onClick) else Modifier)
-            .semantics { contentDescription = "Memory ${gb(state.ramUsed)} of ${gb(state.ramTotal)} gigabytes in use. Tap to clear background apps." },
+        modifier.fillMaxWidth().height(40.dp)
+            .then(if (onClick != null) Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Stop background apps", onClick = onClick) else Modifier)
+            .semantics { contentDescription = "Memory ${gb(state.ramUsed)} of ${gb(state.ramTotal)} gigabytes in use" },
     ) {
-        val label = measurer.measure(if (purging) "PURGE" else "RAM", NeonType.readout.copy(fontSize = 10.sp, color = if (purging) c.accent else c.dim))
+        val u = 1.dp.toPx()
+        val label = measurer.measure(if (purging) "Purge" else "RAM", TextStyle(fontFamily = NeonType.display, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = if (purging) c.accent else c.signal))
         drawText(label, topLeft = Offset(0f, (size.height - label.size.height) / 2))
-        val readText = message ?: "${gb(state.ramUsed)} / ${gb(state.ramTotal)} GB"
-        val read = measurer.measure(readText, NeonType.readout.copy(fontSize = 10.sp, color = if (message != null) c.accent else c.signal))
+        val x0 = 62 * u
+        if (message != null) {
+            val m = measurer.measure(message, NeonType.readoutLarge.copy(fontWeight = FontWeight.SemiBold, color = c.accent))
+            drawText(m, topLeft = Offset(x0, (size.height - m.size.height) / 2))
+            return@Canvas
+        }
+        val read = measurer.measure("${gb(state.ramUsed)} / ${gb(state.ramTotal)} GB", NeonType.readout.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text))
         drawText(read, topLeft = Offset(size.width - read.size.width, (size.height - read.size.height) / 2))
-        val x0 = 46.dp.toPx()
-        val x1 = size.width - read.size.width - 12.dp.toPx()
+        val x1 = size.width - 96 * u
         val cells = 12
-        val gap = 4.dp.toPx()
+        val gap = 4 * u
         val cw = (x1 - x0 - gap * (cells - 1)) / cells
-        val ch = 12.dp.toPx()
+        val ch = 16 * u
         val y = (size.height - ch) / 2
         val used = state.ramFraction * cells
-        val head = sweep * (cells + 3)
         for (i in 0 until cells) {
             val x = x0 + i * (cw + gap)
-            drawRect(c.signal, Offset(x, y), Size(cw, ch), style = Stroke(1.dp.toPx()))
+            val col = if (i >= cells - 2 && state.ramFraction > 0.85f) c.alert else c.signal
+            // One corner cut, like everything else here.
+            val k = 4 * u
+            val cell = Path().apply { moveTo(x, y); lineTo(x + cw, y); lineTo(x + cw, y + ch - k); lineTo(x + cw - k, y + ch); lineTo(x, y + ch); close() }
+            drawPath(cell, c.bg.copy(alpha = 0.55f))
             if (purging) {
                 // A bright pulse runs along the cells while memory is cleared.
-                val d = head - i
-                if (d in 0f..3f) drawRect(c.accent.copy(alpha = 1f - d / 3f), Offset(x, y), Size(cw, ch))
+                val d = sweep.value * (cells + 3) - i
+                if (d in 0f..3f) drawPath(cell, c.accent.copy(alpha = 1f - d / 3f))
             } else {
                 val part = (used - i).coerceIn(0f, 1f)
-                if (part > 0f) drawRect(c.signal.copy(alpha = if (part < 1f) 0.55f else 1f), Offset(x, y), Size(cw, ch))
+                if (part > 0f) clipRect(x, y, x + cw * part, y + ch) { drawPath(cell, col) }
             }
+            drawPath(cell, col, style = Stroke(1.3f * u))
         }
     }
 }
 
-/** "Good evening, Night City" and the weather, or a tap to allow location for it. */
+/** "Good evening, Night City", then the date and the weather. Tap the weather to pick your district. */
 @Composable
 fun GreetingLine(
     greeting: String,
+    date: String,
+    alarm: String?,
     weather: WeatherNow?,
     hasPlace: Boolean,
     onPickPlace: () -> Unit,
@@ -268,22 +327,30 @@ fun GreetingLine(
         Column {
             DecodeText(
                 if (purging) "Quickhack applied" else "$greeting, Night City",
-                NeonType.title.copy(fontSize = 22.sp, lineHeight = 24.sp),
+                NeonType.title.copy(fontSize = 21.sp, lineHeight = 26.sp, shadow = androidx.compose.ui.graphics.Shadow(if (purging) c.signal else c.ghostA, Offset(-3.5f, 0f), 0.1f)),
                 if (purging) c.alert else c.text,
             )
-            val line = when {
-                purging -> "Clearing RAM // stopping background apps"
-                weather != null -> "${weather.condition} // ${weather.tempC}°C" + (if (weather.place.isNotBlank()) " // ${weather.place}" else "")
-                !hasPlace -> "Tap to set your district for weather"
-                else -> "Weather unavailable // tap to change district"
+            Spacer(Modifier.height(3.dp))
+            if (purging) {
+                Text("Stopping background apps", style = NeonType.readoutLarge, color = c.alert)
+                Text("The lights come back when it's done", style = NeonType.readoutLarge, color = c.text)
+            } else {
+                Row {
+                    Text(date, style = NeonType.readoutLarge, color = c.text, maxLines = 1)
+                    if (alarm != null) Text("Alarm $alarm", style = NeonType.readoutLarge, color = c.accent, maxLines = 1, modifier = Modifier.padding(start = 14.dp))
+                }
+                Text(
+                    when {
+                        weather != null -> "${weather.tempC}° ${weather.condition.lowercase()}" + (if (weather.place.isNotBlank()) " in ${weather.place}" else "")
+                        !hasPlace -> "Tap to set your district for weather"
+                        else -> "Weather unavailable. Tap to change district"
+                    },
+                    style = NeonType.readoutLarge,
+                    color = if (weather != null) c.signal else c.text,
+                    maxLines = 1,
+                    modifier = Modifier.clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Set weather place", onClick = onPickPlace),
+                )
             }
-            Text(
-                line,
-                style = NeonType.readoutLarge.copy(letterSpacing = 0.6.sp),
-                color = if (purging) c.alert else if (weather != null) c.signal else c.dim,
-                maxLines = 1,
-                modifier = if (purging) Modifier else Modifier.clickable(onClickLabel = "Set weather place", onClick = onPickPlace),
-            )
         }
     }
 }

@@ -6,19 +6,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class ClockStyle(val label: String) { Tall("Tall"), Dial("Dial"), Bubble("Bubble"), Wide("Wide") }
-
-enum class Palette(val label: String) { Wallpaper("Wallpaper"), Olive("Olive") }
-
 enum class DrawerMode(val label: String) { Groups("Groups"), AtoZ("A–Z") }
 
-/** The whole launcher's visual language. */
-enum class Look(val label: String) { Expressive("Expressive"), Neon("Neon") }
+/** What the home screen stands on: the living city, or your own wallpaper. */
+enum class Backdrop(val label: String) { City("City"), Wallpaper("My wallpaper") }
+
+
 
 /** Auto follows the phone's state (normal, critical battery or heat, night); the rest are fixed. */
 enum class Accent(val label: String) { Acid("Acid"), Ice("Ice"), Blood("Blood"), Auto("Auto") }
 
-enum class NeonClock(val label: String) { Hud("HUD"), Ring("Ring"), Stack("Stack") }
+enum class NeonClock(val label: String) { Hud("Skyline"), Ring("Orbit"), Stack("Tower") }
 
 enum class EdgeHandle(val label: String) { Visible("Visible"), Subtle("Subtle"), Hidden("Hidden") }
 
@@ -28,6 +26,12 @@ enum class UnlockFx(val label: String) { Off("Off"), Subtle("Subtle"), Full("Ful
 /** Small, synchronous settings store. Every value is exposed as a StateFlow for Compose. */
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+
+    init {
+        // Settings of the retired Expressive look; nothing reads them any more.
+        val old = listOf("look", "palette", "themed_icons", "clock_style_v2").filter(sp::contains)
+        if (old.isNotEmpty()) sp.edit().apply { old.forEach(::remove) }.apply()
+    }
 
     private inner class Pref<T>(initial: T, private val write: SharedPreferences.Editor.(T) -> Unit) {
         private val flow = MutableStateFlow(initial)
@@ -55,21 +59,19 @@ class Prefs(context: Context) {
         }.toMap()
     ) { putString(key, it.entries.joinToString("\n") { (k, v) -> "$k=$v" }) }
 
-    private val clock = enumPref("clock_style_v2", ClockStyle.entries, ClockStyle.Tall)
-    val clockStyle = clock.state
-    fun setClockStyle(v: ClockStyle) = clock.set(v)
+    private val backdropPref = enumPref("backdrop", Backdrop.entries, Backdrop.City)
+    val backdrop = backdropPref.state
+    fun setBackdrop(v: Backdrop) = backdropPref.set(v)
 
-    private val palettePref = enumPref("palette", Palette.entries, Palette.Wallpaper)
-    val palette = palettePref.state
-    fun setPalette(v: Palette) = palettePref.set(v)
+    private val cityMotionPref = boolPref("city_motion", true)
+    /** Rain, traffic and other ambient motion in the city. Off keeps the picture still. */
+    val cityMotion = cityMotionPref.state
+    /** The hologram billboard over the city. */
+    private val adsPref = boolPref("city_ads", true)
+    val ads = adsPref.state
+    fun setAds(v: Boolean) = adsPref.set(v)
+    fun setCityMotion(v: Boolean) = cityMotionPref.set(v)
 
-    private val themed = boolPref("themed_icons", true)
-    val themedIcons = themed.state
-    fun setThemedIcons(v: Boolean) = themed.set(v)
-
-    private val lookPref = enumPref("look", Look.entries, Look.Expressive)
-    val look = lookPref.state
-    fun setLook(v: Look) = lookPref.set(v)
 
     private val accentPref = enumPref("accent", Accent.entries, Accent.Auto)
     val accent = accentPref.state
@@ -80,12 +82,12 @@ class Prefs(context: Context) {
     fun setNeonClock(v: NeonClock) = neonClockPref.set(v)
 
     private val quickhacksPref = boolPref("quickhacks", false)
-    /** The Neon home's app bar above the music panel. Off unless you turn it on. */
+    /** Your home apps as signs hanging in the city. Off unless you turn it on. */
     val quickhacks = quickhacksPref.state
     fun setQuickhacks(v: Boolean) = quickhacksPref.set(v)
 
     private val glyphIconsPref = boolPref("neon_glyph_icons", true)
-    /** Neon look: app icons as single-colour glyphs in hex badges. */
+    /** App icons as single-colour glyphs in hex badges. */
     val glyphIcons = glyphIconsPref.state
     fun setGlyphIcons(v: Boolean) = glyphIconsPref.set(v)
 

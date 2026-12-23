@@ -7,11 +7,15 @@ import dev.coollauncher.ui.gestures.drawerPull
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import dev.coollauncher.data.Accent
-import dev.coollauncher.data.Look
-import dev.coollauncher.data.Palette
 import dev.coollauncher.ui.gestures.LocalLedger
 import dev.coollauncher.ui.neon.MusicCallbacks
 import dev.coollauncher.ui.neon.NeonHome
+import dev.coollauncher.ui.neon.HomeStyle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import dev.coollauncher.ui.neon.NeonTheme
 import dev.coollauncher.ui.settings.Need
 import dev.coollauncher.ui.settings.PermissionCallbacks
@@ -55,7 +59,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
@@ -92,8 +95,6 @@ import dev.coollauncher.ui.gestures.emptySpaceDoubleTap
 import androidx.compose.foundation.background
 import kotlinx.coroutines.withContext
 import dev.coollauncher.ui.gestures.homeSwipes
-import dev.coollauncher.ui.home.HomeContent
-import dev.coollauncher.ui.home.SwipeReveal
 import dev.coollauncher.ui.neon.NeonSwipeReveal
 import dev.coollauncher.ui.neon.NeonMode
 import dev.coollauncher.ui.neon.LocalGlyphIcons
@@ -106,13 +107,11 @@ import dev.coollauncher.system.RamCleaner
 import dev.coollauncher.system.WeatherNow
 import dev.coollauncher.system.neonModeFor
 import dev.coollauncher.system.rememberPhoneState
-import dev.coollauncher.ui.clock.rememberNow
-import dev.coollauncher.ui.music.MusicState
-import dev.coollauncher.ui.music.MusicWidget
+import dev.coollauncher.ui.neon.rememberNow
+import dev.coollauncher.ui.neon.MusicState
 import dev.coollauncher.ui.settings.SettingsActions
-import dev.coollauncher.ui.settings.SettingsSheet
+import dev.coollauncher.ui.settings.SettingsScreen
 import dev.coollauncher.ui.settings.SettingsState
-import dev.coollauncher.ui.theme.LauncherTheme
 import dev.coollauncher.update.UpdateState
 import dev.coollauncher.update.Updater
 import kotlinx.coroutines.delay
@@ -163,11 +162,6 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun LookTheme(look: Look, palette: Palette, accent: Accent, mode: NeonMode, content: @Composable () -> Unit) {
-    if (look == Look.Neon) NeonTheme(accent, mode, content) else LauncherTheme(palette, content)
-}
-
-@Composable
 private fun LauncherApp(vm: LauncherViewModel) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -175,9 +169,6 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val scope = rememberCoroutineScope()
     SideEffect { HighRefresh.requestOnView(view) }
 
-    val palette by vm.prefs.palette.collectAsStateWithLifecycle()
-    val clockStyle by vm.prefs.clockStyle.collectAsStateWithLifecycle()
-    val themed by vm.prefs.themedIcons.collectAsStateWithLifecycle()
     val hideNav by vm.prefs.hideNavBar.collectAsStateWithLifecycle()
     val drawerMode by vm.prefs.drawerMode.collectAsStateWithLifecycle()
     val edgeEnabled by vm.prefs.edgeBarEnabled.collectAsStateWithLifecycle()
@@ -204,8 +195,10 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val shizuku by vm.shizuku.collectAsStateWithLifecycle()
     val edgeService by vm.edgeService.collectAsStateWithLifecycle()
     val update by vm.update.collectAsStateWithLifecycle()
-    val look by vm.prefs.look.collectAsStateWithLifecycle()
     val accent by vm.prefs.accent.collectAsStateWithLifecycle()
+    val backdrop by vm.prefs.backdrop.collectAsStateWithLifecycle()
+    val ads by vm.prefs.ads.collectAsStateWithLifecycle()
+    val cityMotion by vm.prefs.cityMotion.collectAsStateWithLifecycle()
     val neonClock by vm.prefs.neonClock.collectAsStateWithLifecycle()
     val monoIcons by vm.prefs.monochromeIcons.collectAsStateWithLifecycle()
     val permIntroShown by vm.prefs.permissionsIntroShown.collectAsStateWithLifecycle()
@@ -234,12 +227,12 @@ private fun LauncherApp(vm: LauncherViewModel) {
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.onResume() }
     val homeRoleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.onResume() }
 
-    // Neon: tapping an app plays the target lock first, then the app fades in over the frame.
+    // Tapping an app plays the target lock first, then the app fades in over the frame.
     var lockTarget by remember { mutableStateOf<Rect?>(null) }
     val lockT = remember { Animatable(0f) }
     val launch: (AppInfo, Rect?) -> Unit = { app, bounds ->
         val (rect, opts) = launchOptions(view, bounds)
-        if (look == Look.Neon && bounds != null && lockTarget == null) {
+        if (bounds != null && lockTarget == null) {
             scope.launch {
                 lockTarget = bounds
                 lockT.snapTo(0f)
@@ -287,14 +280,13 @@ private fun LauncherApp(vm: LauncherViewModel) {
         }
     }
 
-    // Telemetry for the Neon HUD; with the Auto palette it also picks the colours.
+    // Telemetry for the gauges and the city; with the Auto palette it also picks the colours.
     val phone by rememberPhoneState()
     val clockNow = rememberNow()
     val neonMode = neonModeFor(phone, clockNow.hour)
     val quickhacks by vm.prefs.quickhacks.collectAsStateWithLifecycle()
     val glyphIcons by vm.prefs.glyphIcons.collectAsStateWithLifecycle()
-    LaunchedEffect(weatherPlace, look) {
-        if (look != Look.Neon) return@LaunchedEffect
+    LaunchedEffect(weatherPlace) {
         val place = dev.coollauncher.system.Place.decode(weatherPlace)
         weather = null
         while (true) {
@@ -303,8 +295,8 @@ private fun LauncherApp(vm: LauncherViewModel) {
         }
     }
 
-    LookTheme(look, palette, accent, neonMode) {
-    CompositionLocalProvider(LocalLedger provides ledger, LocalGlyphIcons provides (look == Look.Neon && glyphIcons), dev.coollauncher.ui.neon.LocalNeonLook provides (look == Look.Neon)) {
+    NeonTheme(accent, neonMode) {
+    CompositionLocalProvider(LocalLedger provides ledger, LocalGlyphIcons provides glyphIcons) {
         val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
@@ -428,24 +420,22 @@ private fun LauncherApp(vm: LauncherViewModel) {
             BackHandler(enabled = drawerOpen) { animateDrawer(0f) }
 
             // The navigation bar can be hidden on the home screen only; apps keep their own.
-            DisposableEffect(hideNav, drawerOpen, look) {
+            DisposableEffect(hideNav, drawerOpen) {
                 val window = (context as ComponentActivity).window
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (hideNav) controller.hide(WindowInsetsCompat.Type.navigationBars())
                 else controller.show(WindowInsetsCompat.Type.navigationBars())
                 // The status bar always stays, so the layout never jumps when it comes and goes.
-                // Neon blanks its icons instead: the HUD shows battery and time itself. "Low profile"
+                // Its icons are blanked instead: home shows battery and time itself. "Low profile"
                 // tells the system bar to hide notification and status icons, and dark icons on the
-                // black HUD hide what an OEM still draws. Only this window: other apps keep theirs.
+                // dark sky hide what an OEM still draws. Only this window: other apps keep theirs.
                 controller.show(WindowInsetsCompat.Type.statusBars())
-                val blank = look == Look.Neon
                 val lowProfile = 1 shl 2 // WindowInsetsController.APPEARANCE_LOW_PROFILE_BARS (hidden in the SDK)
-                window.insetsController?.setSystemBarsAppearance(if (blank) lowProfile else 0, lowProfile)
+                window.insetsController?.setSystemBarsAppearance(lowProfile, lowProfile)
                 @Suppress("DEPRECATION")
-                window.decorView.systemUiVisibility = if (blank) window.decorView.systemUiVisibility or android.view.View.SYSTEM_UI_FLAG_LOW_PROFILE
-                    else window.decorView.systemUiVisibility and android.view.View.SYSTEM_UI_FLAG_LOW_PROFILE.inv()
-                controller.isAppearanceLightStatusBars = blank
+                window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or android.view.View.SYSTEM_UI_FLAG_LOW_PROFILE
+                controller.isAppearanceLightStatusBars = true
                 onDispose { }
             }
 
@@ -464,6 +454,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 if (resumed && !wasResumed && drawer.value < 0.01f) bootKey++
                 wasResumed = resumed
             }
+            val homeAlive = cityMotion && resumed && !drawerVisible && !settingsOpen
             val playing = nowPlaying?.isPlaying == true
             DisposableEffect(resumed, playing, mic, drawerOpen) {
                 if (resumed && playing && mic && !drawerOpen) vm.bars.start()
@@ -508,111 +499,74 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         else Modifier,
                     ),
             ) {
-            // ---- Home layer: sinks back and blurs as the drawer rises; leans with side swipes. ----
+            // ---- Home layer. It never shrinks (that showed bad corners behind the drawer): depth
+            // comes from the city's layers sliding at different speeds, read while drawing. ----
             val d = drawer.value
-            val s = side.value.coerceIn(-1.2f, 1.2f)
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        // Neon doesn't shrink the home screen: shrinking showed the wallpaper's edges
-                        // around it as soft, mismatched corners behind the drawer.
-                        val sc = if (look == Look.Neon) 1f - 0.03f * abs(s) else 1f - 0.08f * d - 0.03f * abs(s)
-                        scaleX = sc; scaleY = sc
-                        alpha = 1f - 0.75f * d
-                        translationX = s * widthPx * 0.12f
-                        rotationY = -s * 5f
-                        cameraDistance = 14f * density.density
-                    }
-                    .blur((24f * d).dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
                     .emptySpaceLongPress(ledger, enabled = !drawerVisible) { settingsOpen = true }
                     .emptySpaceDoubleTap(enabled = doubleTapSleep && !drawerVisible) { sleepNow() },
             ) {
-                val musicState = when {
-                    !mediaAccess -> MusicState.NoAccess
-                    nowPlaying == null -> MusicState.Idle
-                    else -> MusicState.Playing(nowPlaying!!)
+                // Remembered, like the callbacks below, so dragging the drawer never rebuilds home.
+                val musicState = remember(mediaAccess, nowPlaying) {
+                    val playingNow = nowPlaying
+                    when {
+                        !mediaAccess -> MusicState.NoAccess
+                        playingNow == null -> MusicState.Idle
+                        else -> MusicState.Playing(playingNow)
+                    }
                 }
-                if (look == Look.Neon) {
-                    NeonHome(
-                        face = neonClock,
-                        onFace = vm.prefs::setNeonClock,
-                        music = musicState,
-                        bars = vm.bars,
-                        musicCallbacks = MusicCallbacks(
-                            onPlayPause = vm.media::playPause,
-                            onNext = vm.media::next,
-                            onPrevious = vm.media::previous,
-                            onOpenPlayer = vm.media::openPlayer,
-                            onSeek = vm.media::seekTo,
-                            onGrantAccess = { SystemActions.openMediaAccessSettings(context) },
-                            onOpenMusicApp = { SystemActions.openMusicApp(context) },
-                        ),
-                        favorites = favorites,
-                        mono = monoIcons,
-                        onLaunch = launch,
-                        onRemoveFavorite = vm::toggleFavorite,
-                        onAppInfo = vm::openAppInfo,
-                        onOpenDrawer = { animateDrawer(1f) },
-                        bootKey = bootKey,
-                        phone = phone,
-                        weather = weather,
-                        hasPlace = weatherPlace.isNotBlank(),
-                        onPickPlace = { placeOpen = true },
-                        showQuickhacks = quickhacks,
-                        ramPurging = ramPurging,
-                        ramMessage = ramMessage,
-                        onClearRam = {
-                            if (!ramPurging) scope.launch {
-                                ramPurging = true
-                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                val started = System.currentTimeMillis()
-                                val r = runCatching {
-                                    RamCleaner.clear(context, purgeKeep, purgeForce, nowPlaying?.sessionKey?.substringBefore('|'))
-                                }.getOrElse { dev.coollauncher.system.PurgeResult(0, 0, false) }
-                                // Keep the quickhack on screen long enough to read.
-                                delay((2200L - (System.currentTimeMillis() - started)).coerceAtLeast(0L))
-                                ramPurging = false
-                                val freed = if (r.freedBytes > 50L shl 20) "FREED %.1f GB".format(r.freedBytes / 1_073_741_824f) else "FREED <0.1 GB"
-                                ramMessage = if (r.viaShizuku) "$freed // ${r.stopped} STOPPED" else "$freed // NO SHIZUKU"
-                                delay(3000)
-                                ramMessage = null
-                            }
-                        },
+                val musicCallbacks = remember {
+                    MusicCallbacks(
+                        onPlayPause = vm.media::playPause,
+                        onNext = vm.media::next,
+                        onPrevious = vm.media::previous,
+                        onOpenPlayer = vm.media::openPlayer,
+                        onSeek = vm.media::seekTo,
+                        onGrantAccess = { SystemActions.openMediaAccessSettings(context) },
+                        onOpenMusicApp = { SystemActions.openMusicApp(context) },
                     )
-                } else {
-                HomeContent(
-                    clockStyle = clockStyle,
-                    onClockStyle = vm.prefs::setClockStyle,
-                    onClockTap = {},
-                    music = {
-                        val state = when {
-                            !mediaAccess -> MusicState.NoAccess
-                            nowPlaying == null -> MusicState.Idle
-                            else -> MusicState.Playing(nowPlaying!!)
-                        }
-                        MusicWidget(
-                            state = state,
-                            bars = vm.bars,
-                            onPlayPause = vm.media::playPause,
-                            onNext = vm.media::next,
-                            onPrevious = vm.media::previous,
-                            onOpenPlayer = vm.media::openPlayer,
-                            onSeek = vm.media::seekTo,
-                            onGrantAccess = { SystemActions.openMediaAccessSettings(context) },
-                            onOpenAppInfo = { SystemActions.openOwnAppInfo(context) },
-                            onOpenMusicApp = { SystemActions.openMusicApp(context) },
-                        )
-                    },
+                }
+                NeonHome(
+                    style = HomeStyle(neonClock, backdrop, showSigns = quickhacks, mono = monoIcons, ads = ads),
+                    onFace = vm.prefs::setNeonClock,
+                    music = musicState,
+                    bars = vm.bars,
+                    musicCallbacks = musicCallbacks,
                     favorites = favorites,
-                    themed = themed,
                     onLaunch = launch,
                     onRemoveFavorite = vm::toggleFavorite,
                     onAppInfo = vm::openAppInfo,
-                    onOpenDrawer = { animateDrawer(1f) },
-                    ledger = ledger,
+                    shift = { side.value.coerceIn(-1.2f, 1.2f) },
+                    rise = { drawer.value },
+                    alive = homeAlive,
+                    bootKey = bootKey,
+                    phone = phone,
+                    weather = weather,
+                    hasPlace = weatherPlace.isNotBlank(),
+                    onPickPlace = { placeOpen = true },
+                    ramPurging = ramPurging,
+                    onBatterySaver = { SystemActions.start(context, Intent(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS)) },
+                    ramMessage = ramMessage,
+                    onClearRam = {
+                        if (!ramPurging) scope.launch {
+                            ramPurging = true
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            val started = System.currentTimeMillis()
+                            val r = runCatching {
+                                RamCleaner.clear(context, purgeKeep, purgeForce, nowPlaying?.sessionKey?.substringBefore('|'))
+                            }.getOrElse { dev.coollauncher.system.PurgeResult(0, 0, false) }
+                            // Keep the quickhack on screen long enough to read.
+                            delay((2200L - (System.currentTimeMillis() - started)).coerceAtLeast(0L))
+                            ramPurging = false
+                            val freed = if (r.freedBytes > 50L shl 20) "Freed %.1f GB".format(r.freedBytes / 1_073_741_824f) else "Freed under 0.1 GB"
+                            ramMessage = if (r.viaShizuku) "$freed, stopped ${r.stopped} apps" else "$freed (limited without Shizuku)"
+                            delay(3000)
+                            ramMessage = null
+                        }
+                    },
                 )
-                }
             }
 
             // ---- Edge reveals for sideways swipes. ----
@@ -622,35 +576,25 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 val name = bottomApp?.label ?: if (fromLeft) "Google" else swipeLeftApp?.label ?: "Stage Z-Tune"
                 val ic = bottomApp?.native ?: if (fromLeft) googleApp?.native else swipeLeftApp?.native
                 val fb = if (fromLeft) Icons.Rounded.DynamicFeed else Icons.Rounded.RocketLaunch
-                if (look == Look.Neon) NeonSwipeReveal(prog, fromLeft, sideAnchorY, name, ic, fb)
-                else SwipeReveal(prog, fromLeft, sideAnchorY, name, ic, fb)
+                NeonSwipeReveal(prog, fromLeft, sideAnchorY, name, ic, fb)
             }
 
             // ---- Drawer layer: rises with the finger. ----
-            // Neon: the drawer tears in and out, and glitches once more as it lands.
+            // The drawer tears in and out, and glitches once more as it lands.
             val tearBurst = remember { Animatable(0f) }
-            LaunchedEffect(drawerOpen, look) {
-                if (drawerOpen && look == Look.Neon) { tearBurst.snapTo(0.8f); tearBurst.animateTo(0f, tween(420)) }
+            LaunchedEffect(drawerOpen) {
+                if (drawerOpen) { tearBurst.snapTo(0.8f); tearBurst.animateTo(0f, tween(420)) }
             }
             val neonC = LocalNeon.current
-            // Neon: a full-screen dark tint behind the drawer, edge to edge, so no wallpaper
-            // shows around the blurred home screen while it rises.
-            if (drawerVisible && look == Look.Neon) {
+            // A full-screen dark tint behind the drawer, edge to edge, so no wallpaper
+            // shows around home while it rises.
+            if (drawerVisible) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = (d * 1.3f).coerceIn(0f, 0.88f) }
                     .drawBehind { drawRect(neonC.bg) })
             }
             if (drawerVisible) {
-                AppDrawer(
-                    apps = visibleApps,
-                    groups = groups,
-                    mode = drawerMode,
-                    loading = loading,
-                    favoriteKeys = favoriteKeys,
-                    pinned = favorites,
-                    look = look,
-                    mono = monoIcons,
-                    pullState = pullState,
-                    actions = DrawerActions(
+                val drawerActions = remember(launch) {
+                    DrawerActions(
                         onLaunch = { app, bounds -> launch(app, bounds) },
                         onToggleFavorite = vm::toggleFavorite,
                         onAppInfo = vm::openAppInfo,
@@ -661,17 +605,31 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         onSearchStore = { SystemActions.searchStore(context, it) },
                         onShowHidden = { hiddenOpen = true },
                         onMode = vm.prefs::setDrawerMode,
-                        onPullDown = { dy -> scope.launch { drawer.snapTo((drawer.value - dy / dragRange).coerceIn(0f, 1f)) } },
-                        onPullRelease = { vy -> animateDrawer(if (vy > flick || drawer.value < 0.72f) 0f else 1f, -vy) },
                         onOpenSettings = { settingsOpen = true },
-                    ),
-                    modifier = Modifier
+                    )
+                }
+                // The motion lives on this box, so following your finger moves the drawer
+                // without rebuilding what's in it.
+                Box(
+                    Modifier
                         .graphicsLayer {
-                            translationY = (1f - d) * heightPx * 0.35f
-                            alpha = (d * 1.6f).coerceIn(0f, 1f)
+                            translationY = (1f - drawer.value) * heightPx * 0.35f
+                            alpha = (drawer.value * 1.6f).coerceIn(0f, 1f)
                         }
-                        .then(if (look == Look.Neon) Modifier.neonTear(maxOf(4f * d * (1f - d), tearBurst.value), neonC) else Modifier),
-                )
+                        .neonTear(maxOf(4f * d * (1f - d), tearBurst.value), neonC),
+                ) {
+                    AppDrawer(
+                        apps = visibleApps,
+                        groups = groups,
+                        mode = drawerMode,
+                        loading = loading,
+                        favoriteKeys = favoriteKeys,
+                        pinned = favorites,
+                        mono = monoIcons,
+                        pullState = pullState,
+                        actions = drawerActions,
+                    )
+                }
             }
             }
         }
@@ -680,13 +638,13 @@ private fun LauncherApp(vm: LauncherViewModel) {
         if (powerT.value > 0f) dev.coollauncher.ui.neon.PowerOffFx(powerT.value)
 
         // ---- Sheets and dialogs ----
-        if (settingsOpen) {
-            SettingsSheet(
+        AnimatedVisibility(settingsOpen, enter = fadeIn(tween(140)) + slideInVertically(tween(220)) { it / 10 }, exit = fadeOut(tween(130)) + slideOutVertically(tween(160)) { it / 12 }) {
+            SettingsScreen(
                 state = SettingsState(
-                    clockStyle, palette, themed, hideNav, mediaAccess, mic, isDefaultHome,
+                    hideNav, mediaAccess, mic, isDefaultHome,
                     drawerMode, hiddenApps.size, swipeLeftApp, edgeEnabled, edgeService, edgeHandle,
                     shizuku, Updater.currentVersion, update,
-                    look = look, accent = accent, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
+                    accent = accent, backdrop = backdrop, cityMotion = cityMotion, ads = ads, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
                     weatherPlace = dev.coollauncher.system.Place.decode(weatherPlace)?.name.orEmpty(),
                     swipeLeftBottomApp = swipeLeftBottomApp, swipeRightBottomApp = swipeRightBottomApp,
                     unlockFx = unlockFx, gameMode = gameMode, doubleTapSleep = doubleTapSleep,
@@ -697,9 +655,6 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     },
                 ),
                 actions = SettingsActions(
-                    onClockStyle = vm.prefs::setClockStyle,
-                    onPalette = vm.prefs::setPalette,
-                    onThemedIcons = vm.prefs::setThemedIcons,
                     onHideNavBar = vm.prefs::setHideNavBar,
                     onGrantMedia = { SystemActions.openMediaAccessSettings(context) },
                     onRequestMic = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
@@ -753,7 +708,9 @@ private fun LauncherApp(vm: LauncherViewModel) {
                         }
                     },
                     onInstallPermission = { Updater.openInstallPermission(context) },
-                    onLook = { vm.prefs.setLook(it); bootKey++ },
+                    onBackdrop = vm.prefs::setBackdrop,
+                    onCityMotion = vm.prefs::setCityMotion,
+                    onAds = vm.prefs::setAds,
                     onAccent = vm.prefs::setAccent,
                     onNeonClock = vm.prefs::setNeonClock,
                     onMonoIcons = vm.prefs::setMonochromeIcons,

@@ -1,26 +1,12 @@
 package dev.coollauncher.ui.neon
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,600 +21,412 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.coollauncher.data.AppInfo
+import dev.coollauncher.data.Backdrop
 import dev.coollauncher.data.NeonClock
+import dev.coollauncher.media.AudioBars
 import dev.coollauncher.system.PhoneState
 import dev.coollauncher.system.WeatherNow
-import dev.coollauncher.media.AudioBars
-import dev.coollauncher.media.NowPlaying
-import dev.coollauncher.ui.clock.nextAlarmText
-import dev.coollauncher.ui.clock.rememberNow
+import dev.coollauncher.system.greeting
 import dev.coollauncher.ui.components.NativeIcon
 import dev.coollauncher.ui.drawer.AppMenu
 import dev.coollauncher.ui.gestures.LocalLedger
-import dev.coollauncher.ui.gestures.claimsHorizontalSwipes
-import dev.coollauncher.ui.music.BarVisualizer
-import dev.coollauncher.ui.music.MusicState
-import dev.coollauncher.ui.music.formatTime
+import kotlinx.coroutines.delay
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.roundToInt
 
-class MusicCallbacks(
-    val onPlayPause: () -> Unit,
-    val onNext: () -> Unit,
-    val onPrevious: () -> Unit,
-    val onOpenPlayer: () -> Unit,
-    val onSeek: (Long) -> Unit,
-    val onGrantAccess: () -> Unit,
-    val onOpenMusicApp: () -> Unit,
+/** How the home screen looks, as opposed to what the phone is doing. */
+data class HomeStyle(
+    val face: NeonClock = NeonClock.Hud,
+    val backdrop: Backdrop = Backdrop.City,
+    val showSigns: Boolean = false,
+    val mono: Boolean = false,
+    /** The hologram billboard and its targeted ads. */
+    val ads: Boolean = true,
 )
 
 /**
- * The Neon home screen, top to bottom: battery as a health bar, RAM cells, a greeting with
- * the weather, the clock, then (at the bottom, under your thumb) the Radioport music panel
- * and, if turned on, the Quickhacks bar. Everything wipes in on [bootKey] changes.
+ * The home screen, back to front: the sky, the clock standing in it, the city that covers the
+ * clock's feet, then the gauges at the top and the music at street level.
+ *
+ * [shift] is the sideways swipe (-1.2..1.2) and [rise] how far the drawer is open (0..1); both
+ * are read while drawing, so following a finger never recomposes anything.
  */
 @Composable
 fun NeonHome(
-    face: NeonClock,
+    style: HomeStyle,
     onFace: (NeonClock) -> Unit,
     music: MusicState,
     bars: AudioBars,
     musicCallbacks: MusicCallbacks,
     favorites: List<AppInfo>,
-    mono: Boolean,
     onLaunch: (AppInfo, Rect?) -> Unit,
     onRemoveFavorite: (AppInfo) -> Unit,
     onAppInfo: (AppInfo) -> Unit,
-    onOpenDrawer: () -> Unit,
     bootKey: Any?,
     modifier: Modifier = Modifier,
     phone: PhoneState = PhoneState(),
     weather: WeatherNow? = null,
     hasPlace: Boolean = true,
     onPickPlace: () -> Unit = {},
-    showQuickhacks: Boolean = false,
-    animateTelemetry: Boolean = true,
     ramPurging: Boolean = false,
     ramMessage: String? = null,
     onClearRam: (() -> Unit)? = null,
+    onBatterySaver: () -> Unit = {},
+    shift: () -> Float = { 0f },
+    rise: () -> Float = { 0f },
+    /** Rain, traffic and gauge faults run only while this is true. */
+    alive: Boolean = true,
+    /** Paint the city during composition; for screenshots. */
+    inlineCity: Boolean = false,
+    now: LocalDateTime = rememberNow(),
 ) {
     val c = LocalNeon.current
-    val boot = rememberBoot(bootKey, durationMs = 1100).value
-    val now = rememberNow()
-    Box(modifier.fillMaxSize()) {
-        // Backdrop: the wallpaper, darkened, with scan lines and a slow sweep.
-        Box(Modifier.fillMaxSize().background(c.bg.copy(alpha = 0.62f)).scanlines(Color.White.copy(alpha = 0.022f)))
-        ScanSweep(c.accent.copy(alpha = 0.045f * c.bloom), Modifier.fillMaxSize())
-        if (c.critical) CriticalJitter(Modifier.fillMaxSize())
+    val context = LocalContext.current
+    val density = LocalDensity.current
+
+    val home = remember { mutableStateOf<LayoutCoordinates?>(null) }
+    BoxWithConstraints(modifier.fillMaxSize().onPlaced { home.value = it }) {
+        val w = constraints.maxWidth
+        val h = constraints.maxHeight
+        // Where the clock's digits end; the skyline is painted to cover just their feet.
+        var crest by remember { mutableIntStateOf(0) }
+        val phase = skyPhase(now.hour, c.mode)
+        val cityOn = style.backdrop == Backdrop.City
+        val spec = if (!cityOn || crest == 0) null else CitySpec(
+            w, h, crest.coerceIn((h * 0.30f).toInt(), (h * 0.56f).toInt()), density.density,
+            battery = if (phone.battery < 10) phone.battery else phone.battery / 4 * 4,
+            phase = phase, weather = cityWeather(weather?.condition), colors = c,
+        )
+        val art = rememberCity(spec, inlineCity)
+        val time = rememberCityTime(alive && cityOn && !phone.critical, bootKey)
+        val power = rememberPower(bootKey, ramPurging)
+        val traffic by animateFloatAsState(if (ramPurging) 0f else phone.ramFraction, tween(1400), label = "traffic")
+        val slide = Modifier.graphicsLayer { translationX = shift() * size.width * 0.12f; alpha = 1f - 0.75f * rise() }
+
+        if (cityOn) CityBack(art, c, phase, shift, rise, time)
+        else Canvas(Modifier.fillMaxSize()) {
+            // Your wallpaper, shaded where text sits.
+            drawRect(Brush.verticalGradient(0f to c.bg.copy(alpha = 0.72f), 0.45f to c.bg.copy(alpha = 0.30f), 1f to c.bg.copy(alpha = 0.88f)))
+        }
+
+        Column(Modifier.fillMaxSize().then(slide).statusBarsPadding().padding(horizontal = 20.dp)) {
+            Spacer(Modifier.height(8.dp))
+            HealthBar(phone, animate = alive)
+            RamBar(phone, purging = ramPurging, message = ramMessage, onClick = onClearRam)
+            Spacer(Modifier.height(14.dp))
+            val alarm = remember(now.minute) { nextAlarmText(context) }
+            GreetingLine(greeting(now.hour), dateText(now), alarm, weather, hasPlace, onPickPlace, ramPurging)
+            Spacer(Modifier.height(if (style.face == NeonClock.Ring) 18.dp else 22.dp))
+            Glitch(trigger = bootKey, durationMs = 440) {
+                ClockFace(style.face, now, onFace, Modifier.onGloballyPositioned {
+                    // Measured inside home, so a slide or the power-off squeeze can't move the skyline.
+                    val top = home.value?.localPositionOf(it, Offset.Zero)?.y ?: return@onGloballyPositioned
+                    crest = (top + it.size.height * (1f - style.face.sink)).roundToInt()
+                })
+            }
+        }
+
+        // The billboard changes with the clock's own glitch, every 20 seconds, so the screen
+        // twitches once, not twice. Tapping skips the ad, or fixes what it's selling.
+        val sky = cityWeather(weather?.condition)
+        val ads = remember(phone.battery < 15, phone.hot, phone.charging, phone.battery >= 100, phone.ramFraction > 0.80f, sky, weather?.tempC, now.hour) {
+            adsFor(phone, sky, weather?.tempC, now.hour)
+        }
+        var skipped by remember(ads) { mutableIntStateOf(0) }
+        val urgent = ads.first().tap != AdTap.Next
+        val ad = if (!cityOn || !style.ads) null else if (urgent && skipped == 0) ads.first() else ads[(glitchTick(now) + skipped).mod(ads.size)]
+        val holo = rememberHolo(ad, w * 0.62f)
+        val at = if (holo == null || spec == null) Rect.Zero else {
+            // Only where it fits between the clock and the rooftops. Taller clocks leave no room.
+            val top = minOf(spec.crest + h * 0.052f, h * 0.665f - holo.height)
+            if (top < spec.crest + h * 0.03f) Rect.Zero else Rect(w * 0.04f, top, w * 0.66f, top + holo.height)
+        }
+        val tear = remember { Animatable(0f) }
+        LaunchedEffect(ad) { if (ad != null && alive) { tear.snapTo(1f); tear.animateTo(0f, tween(420)) } }
+        if (cityOn) CityFront(art, c, { traffic }, phone.charging, { power.value }, shift, rise, time, holo = holo.takeIf { at != Rect.Zero }, holoAt = at, glitch = { tear.value }, crest = spec?.crest ?: 0)
+        if (ad != null && at != Rect.Zero) Box(
+            Modifier
+                .offset { IntOffset(at.left.roundToInt(), at.top.roundToInt()) }
+                .size(with(density) { at.width.toDp() }, with(density) { at.height.toDp() })
+                .clickable(remember { MutableInteractionSource() }, null, onClickLabel = when (ad.tap) { AdTap.ClearRam -> "Clear RAM"; AdTap.BatterySaver -> "Battery saver"; AdTap.Next -> "Next ad" }) {
+                    when (ad.tap) { AdTap.ClearRam -> onClearRam?.invoke(); AdTap.BatterySaver -> onBatterySaver(); AdTap.Next -> Unit }
+                    skipped++
+                }
+                .semantics { contentDescription = "Billboard. ${ad.head.lowercase()}. ${ad.body}" },
+        )
+
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp),
+            Modifier.fillMaxSize().then(slide).navigationBarsPadding().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.Bottom,
         ) {
+            MusicStrip(music, bars, musicCallbacks, replay = bootKey)
             Spacer(Modifier.height(14.dp))
-            Glitch(trigger = bootKey, Modifier.fillMaxWidth().bootReveal(stagger(boot, 0, 4)), durationMs = 520) {
-                Column {
-                    HealthBar(phone, animate = animateTelemetry)
-                    Spacer(Modifier.height(6.dp))
-                    RamBar(phone, purging = ramPurging, message = ramMessage, onClick = onClearRam)
-                }
+        }
+
+        // Hung from a fixed height, so they stay put when the music strip grows or shrinks.
+        if (style.showSigns && favorites.isNotEmpty()) {
+            Box(Modifier.fillMaxSize().then(slide).padding(bottom = maxHeight * (1f - GROUND) + 4.dp, end = 6.dp), contentAlignment = Alignment.BottomEnd) {
+                AppSigns(favorites, style.mono, onLaunch, onRemoveFavorite, onAppInfo, Modifier)
             }
-            Spacer(Modifier.height(26.dp))
-            Glitch(trigger = bootKey, Modifier.fillMaxWidth().bootReveal(stagger(boot, 1, 4)), durationMs = 480) {
-                Column {
-                    GreetingLine(dev.coollauncher.system.greeting(now.hour), weather, hasPlace, onPickPlace, ramPurging)
-                    Spacer(Modifier.height(12.dp))
-                    NeonClockFace(face, onFace)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            if (showQuickhacks && favorites.isNotEmpty()) {
-                Glitch(trigger = bootKey, Modifier.bootReveal(stagger(boot, 2, 4)), durationMs = 360) {
-                    NeonDock(favorites, mono, onLaunch, onRemoveFavorite, onAppInfo)
-                }
-                Spacer(Modifier.height(14.dp))
-            }
-            Glitch(trigger = bootKey, Modifier.bootReveal(stagger(boot, 3, 4)), durationMs = 440) {
-                NeonMusic(music, bars, musicCallbacks, replay = bootKey)
-            }
-            Spacer(Modifier.height(14.dp))
         }
     }
 }
 
-/** Critical mode: the scan lines shudder now and then, like a failing display. */
+/** The city's mains: lights stutter on when you come home, and go out while memory is cleared. */
 @Composable
-private fun CriticalJitter(modifier: Modifier) {
-    val c = LocalNeon.current
-    val t by rememberInfiniteTransition(label = "crit").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "critT",
-    )
-    Canvas(modifier) {
-        // Mostly still; a burst of offset scan lines in a short window of each cycle.
-        if (t !in 0.62f..0.7f) return@Canvas
-        val r = kotlin.random.Random((t * 400).toInt())
-        repeat(6) {
-            val y = r.nextFloat() * size.height
-            drawRect(c.accent.copy(alpha = 0.12f), Offset(r.nextFloat() * 40f - 20f, y), Size(size.width, r.nextInt(2, 9).toFloat()))
-        }
+private fun rememberPower(bootKey: Any?, purging: Boolean): Animatable<Float, *> {
+    val a = remember { Animatable(1f) }
+    val dark by rememberUpdatedState(purging)
+    LaunchedEffect(purging) {
+        if (purging) a.animateTo(0.10f, tween(650))
+        else if (a.value < 1f) a.lightsOn()
     }
+    LaunchedEffect(bootKey) { if (!dark) { a.snapTo(0.30f); a.lightsOn() } }
+    return a
+}
+
+private suspend fun Animatable<Float, *>.lightsOn() {
+    @Suppress("UNCHECKED_CAST") val a = this as Animatable<Float, androidx.compose.animation.core.AnimationVector1D>
+    delay(90)
+    a.snapTo(0.65f); delay(70)
+    a.snapTo(0.38f); delay(110)
+    a.animateTo(1f, tween(420))
 }
 
 // ---------------------------------------------------------------- clock
 
-@Composable
-private fun NeonClockFace(face: NeonClock, onFace: (NeonClock) -> Unit) {
-    val now = rememberNow()
-    Box(
-        Modifier
-            .fillMaxWidth()
-            // Tap does nothing on purpose; double-tap flips through the faces.
-            .pointerInput(face) {
-                detectTapGestures(onDoubleTap = { onFace(NeonClock.entries[(face.ordinal + 1) % NeonClock.entries.size]) })
-            }
-            .semantics { contentDescription = "Clock. Double-tap to change the face." },
-    ) {
-        AnimatedContent(face, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(90)) }, label = "neonFace") { f ->
-            when (f) {
-                NeonClock.Hud -> HudClock(now)
-                NeonClock.Ring -> RingClock(now)
-                NeonClock.Stack -> StackClock(now)
-            }
-        }
-    }
-}
-
-private val clockDigits = TextStyle(
-    fontFamily = NeonType.display,
-    fontWeight = FontWeight.Bold,
-    fontSize = 116.sp,
-    lineHeight = 104.sp,
-    letterSpacing = (-4).sp,
-    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
-)
+/** How much of the face the skyline may cover, from the bottom. */
+private val NeonClock.sink get() = when (this) { NeonClock.Hud -> 0.16f; NeonClock.Ring -> 0.20f; NeonClock.Stack -> 0.09f }
 
 /** Changes every 20 seconds, so the clock glitches three times a minute (and on every new minute). */
 private fun glitchTick(now: LocalDateTime) = now.minute * 3 + now.second / 20
-
-private fun is24(context: android.content.Context) = android.text.format.DateFormat.is24HourFormat(context)
 
 private fun hm(now: LocalDateTime, h24: Boolean): Pair<String, String> {
     val h = if (h24) now.hour else (now.hour % 12).let { if (it == 0) 12 else it }
     return "%02d".format(h) to "%02d".format(now.minute)
 }
 
-private fun dateReadout(now: LocalDateTime) =
-    now.format(DateTimeFormatter.ofPattern("EEE dd MMM", Locale.getDefault())).uppercase()
+private fun digitStyle(size: TextUnit) = TextStyle(
+    fontFamily = NeonType.narrow,
+    fontWeight = FontWeight.Black,
+    fontSize = size,
+)
+
+/**
+ * Digits with no slack around them, printed out of register: a pink and a cyan ghost sit a
+ * hair either side, the way a cheap screen splits its colours. They're as tall as the glyphs
+ * and stand on their baseline; the font's own line box would leave holes above and below.
+ */
+@Composable
+private fun Digits(text: String, style: TextStyle, color: Color) {
+    val c = LocalNeon.current
+    val m = rememberTextMeasurer()
+    val t = remember(text, style) { m.measure(text, style, softWrap = false, maxLines = 1) }
+    val density = LocalDensity.current
+    val tall = with(density) { style.fontSize.toDp() * 0.70f }
+    Canvas(Modifier.size(with(density) { t.size.width.toDp() }, tall)) {
+        val y = size.height - t.firstBaseline
+        val off = (style.fontSize.toPx() * 0.016f).coerceAtLeast(1.5f)
+        drawText(t, color = c.ghostA, topLeft = Offset(-off, y))
+        drawText(t, color = c.ghostB, topLeft = Offset(off, y))
+        drawText(t, color = color, topLeft = Offset(0f, y))
+    }
+}
+
+/** Sixty ticks over the clock; the lit ones are this minute, spent. */
+@Composable
+private fun SecondsRail(second: Int) {
+    val c = LocalNeon.current
+    Canvas(Modifier.fillMaxWidth().height(9.dp)) {
+        val step = size.width / 60
+        for (i in 0 until 60) {
+            val on = i <= second
+            val tall = if (i % 15 == 0) size.height else size.height * 0.5f
+            drawRect(if (i == second) c.text else if (on) c.signal else c.text.copy(alpha = 0.22f), Offset(i * step, size.height - tall), Size(step * 0.55f, tall))
+        }
+    }
+}
+
+/** The size at which [digits] digits (and a colon) fill [width], whatever the font or time. */
+@Composable
+private fun fitSize(digits: Int, colon: Boolean, width: Dp): TextUnit {
+    val m = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(digits, colon, width, density) {
+        with(density) {
+            val probe = 100.sp
+            fun wide(t: String) = m.measure(t, digitStyle(probe), softWrap = false, maxLines = 1).size.width
+            // Digits differ in width, so allow for the widest one in every place.
+            val widest = ('0'..'9').maxOf { wide(it.toString()) }
+            probe * (width.toPx() / (widest * digits + if (colon) wide(":") else 0))
+        }
+    }
+}
 
 @Composable
-private fun HudClock(now: LocalDateTime) {
-    val c = LocalNeon.current
+private fun ClockFace(face: NeonClock, now: LocalDateTime, onFace: (NeonClock) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
-    val (h, m) = hm(now, is24(context))
-    val alarm = remember(now.minute) { nextAlarmText(context) }
-    Column {
-        Spacer(Modifier.height(6.dp))
-        Glitch(trigger = glitchTick(now)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(h, style = clockDigits, color = c.accent)
-                Text(":", style = clockDigits, color = if (now.second % 2 == 0) c.accent else c.accent.copy(alpha = 0.2f))
-                Text(m, style = clockDigits, color = c.text)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            DecodeText(dateReadout(now), NeonType.readoutLarge, c.text)
-            Spacer(Modifier.weight(1f))
-            if (alarm != null) {
-                Text("ALM ", style = NeonType.readoutLarge, color = c.dim)
-                Text(alarm, style = NeonType.readoutLarge, color = c.accent)
-                Spacer(Modifier.width(12.dp))
-            }
-            Text(if (is24(context)) "S%02d".format(now.second) else (if (now.hour < 12) "AM " else "PM ") + "S%02d".format(now.second), style = NeonType.readoutLarge, color = c.signal)
-        }
-    }
-}
-
-@Composable
-private fun RingClock(now: LocalDateTime) {
-    val c = LocalNeon.current
-    val context = LocalContext.current
-    val (h, m) = hm(now, is24(context))
-    val spin by rememberInfiniteTransition(label = "ring").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart), label = "spin",
-    )
-    val alarm = remember(now.minute) { nextAlarmText(context) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(212.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val r = size.minDimension / 2
-                val center = this.center
-                // Seconds: 60 arc segments.
-                val segSweep = 6f
-                for (i in 0 until 60) {
-                    val col = when {
-                        i == now.second -> c.signal
-                        i < now.second -> c.accent
-                        else -> c.line
-                    }
-                    drawArc(col, -90f + i * segSweep + 0.8f, segSweep - 1.6f, false,
-                        topLeft = Offset(center.x - r + 6.dp.toPx(), center.y - r + 6.dp.toPx()),
-                        size = Size((r - 6.dp.toPx()) * 2, (r - 6.dp.toPx()) * 2),
-                        style = Stroke(8.dp.toPx(), cap = StrokeCap.Butt))
-                }
-                // A slowly turning dashed ring.
-                rotate(spin) {
-                    val rr = r - 22.dp.toPx()
-                    for (i in 0 until 36) {
-                        if (i % 3 == 2) continue
-                        drawArc(c.dim.copy(alpha = 0.6f), i * 10f, 6f, false,
-                            topLeft = Offset(center.x - rr, center.y - rr), size = Size(rr * 2, rr * 2), style = Stroke(1.5.dp.toPx()))
-                    }
-                }
-                // Hours: 12 thick segments.
-                val hr = r - 34.dp.toPx()
-                val hour = now.hour % 12
-                for (i in 0 until 12) {
-                    drawArc(if (i <= hour) c.accent.copy(alpha = if (i == hour) 1f else 0.45f) else c.line, -90f + i * 30f + 3f, 24f, false,
-                        topLeft = Offset(center.x - hr, center.y - hr), size = Size(hr * 2, hr * 2), style = Stroke(4.dp.toPx()))
-                }
-                // Marker on the current second.
-                val a = (-90f + now.second * 6f + 3f) * PI.toFloat() / 180f
-                val tip = Offset(center.x + cos(a) * (r + 2.dp.toPx()), center.y + sin(a) * (r + 2.dp.toPx()))
-                drawCircle(c.signal, 3.dp.toPx(), tip)
-            }
-            Glitch(trigger = glitchTick(now)) {
-                Text("$h:$m", style = clockDigits.copy(fontSize = 56.sp, lineHeight = 52.sp, letterSpacing = 0.sp), color = c.text)
-            }
-        }
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text("DAY", style = NeonType.readout, color = c.dim)
-            DecodeText(now.format(DateTimeFormatter.ofPattern("EEEE", Locale.getDefault())).uppercase(), NeonType.label.copy(fontSize = 18.sp), c.text)
-            Spacer(Modifier.height(10.dp))
-            Text("DATE", style = NeonType.readout, color = c.dim)
-            Text(now.format(DateTimeFormatter.ofPattern("dd.MM.yy")), style = NeonType.readoutLarge, color = c.accent)
-            if (alarm != null) {
-                Spacer(Modifier.height(10.dp))
-                Text("ALARM", style = NeonType.readout, color = c.dim)
-                Text(alarm, style = NeonType.readoutLarge, color = c.signal)
-            }
-        }
-    }
-}
-
-@Composable
-private fun StackClock(now: LocalDateTime) {
-    val c = LocalNeon.current
-    val context = LocalContext.current
-    val (h, m) = hm(now, is24(context))
-    val alarm = remember(now.minute) { nextAlarmText(context) }
-    val big = clockDigits.copy(fontSize = 128.sp, lineHeight = 108.sp, letterSpacing = (-5).sp)
-    Row(verticalAlignment = Alignment.Bottom) {
-        Glitch(trigger = glitchTick(now)) {
-            Column {
-                Text(h, style = big, color = c.accent)
-                Text(m, style = big.copy(drawStyle = Stroke(width = 5f)), color = c.text)
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        val side = buildString {
-            append(now.format(DateTimeFormatter.ofPattern("EEE.dd.MM.yyyy", Locale.getDefault())).uppercase())
-            if (alarm != null) append("  //  ALM $alarm")
-        }
-        Text(
-            side,
-            style = NeonType.readoutLarge.copy(letterSpacing = 3.sp),
-            color = c.dim,
-            maxLines = 1,
-            modifier = Modifier.vertical().padding(bottom = 0.dp),
-        )
-        Spacer(Modifier.weight(1f))
-        Column(horizontalAlignment = Alignment.End) {
-            Text("SEC", style = NeonType.readout, color = c.dim)
-            Text("%02d".format(now.second), style = NeonType.title.copy(fontSize = 34.sp), color = c.signal)
-        }
-    }
-}
-
-/** Lays the element out rotated a quarter turn, reading bottom to top. */
-private fun Modifier.vertical() = layout { measurable, _ ->
-    val p = measurable.measure(Constraints())
-    layout(p.height, p.width) {
-        p.placeWithLayer(-(p.width - p.height) / 2, (p.width - p.height) / 2) { rotationZ = -90f }
-    }
-}
-
-// ---------------------------------------------------------------- music
-
-@Composable
-private fun NeonMusic(state: MusicState, bars: AudioBars, cb: MusicCallbacks, replay: Any?) {
-    val c = LocalNeon.current
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .hudFrame(c.line, c.accent, cut = 18.dp, fill = c.panel.copy(alpha = 0.88f), hazard = c.critical)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-    ) {
-        when (state) {
-            is MusicState.Playing -> PlayingPanel(state.now, bars, cb, replay)
-            MusicState.Idle -> EmptyPanel(
-                tag = "○ RADIOPORT // STANDBY", tagColor = c.dim, title = "Nothing playing",
-                body = "Start a song in any app and it shows up here.",
-                action = "OPEN MUSIC", onAction = cb.onOpenMusicApp, bars = bars,
-            )
-            MusicState.NoAccess -> EmptyPanel(
-                tag = "!! RADIOPORT // NO SIGNAL", tagColor = c.alert, title = "No music access",
-                body = "Allow notification access so this panel can show and control what's playing. Notifications aren't read.",
-                action = "GRANT ACCESS", onAction = cb.onGrantAccess, bars = bars,
-            )
-        }
-        // Micro-glyph in the panel's dead corner.
-        Text("SYS.OS // 2.077", style = NeonType.readout.copy(fontSize = 8.sp), color = c.dim.copy(alpha = 0.45f),
-            modifier = Modifier.align(Alignment.End).padding(top = 6.dp))
-    }
-}
-
-@Composable
-private fun PlayingPanel(now: NowPlaying, bars: AudioBars, cb: MusicCallbacks, replay: Any?) {
-    val c = LocalNeon.current
-    Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "Open player", onClick = cb.onOpenPlayer),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(if (now.isPlaying) "▶ RADIOPORT // ON AIR" else "❚❚ RADIOPORT // PAUSED", style = NeonType.readout, color = if (now.isPlaying) c.accent else c.dim)
-        Spacer(Modifier.weight(1f))
-        Text(now.appLabel.uppercase(), style = NeonType.readout, color = c.dim, maxLines = 1)
-    }
-    Spacer(Modifier.height(12.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(58.dp).clip(chamfer(10.dp)).background(c.panelHi),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (now.art != null) Image(now.art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            else Text("♪", style = NeonType.title, color = c.accent)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            DecodeText(now.title, NeonType.title, c.text, replayKey = replay)
-            Spacer(Modifier.height(2.dp))
-            DecodeText(now.artist.uppercase(), NeonType.readoutLarge, c.dim, replayKey = replay)
-        }
-    }
-    Spacer(Modifier.height(14.dp))
-    BarVisualizer(
-        source = bars,
-        isPlaying = now.isPlaying,
-        low = c.signal,
-        high = c.accent,
-        peak = c.alert,
-        off = c.line.copy(alpha = 0.35f),
-        segments = 11,
-        modifier = Modifier.fillMaxWidth().height(62.dp),
-    )
-    Spacer(Modifier.height(10.dp))
-    NeonSeek(now, cb.onSeek)
-    Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        NeonButton(Modifier.weight(1f), onClick = cb.onPrevious, label = "Previous") {
-            Icon(Icons.Rounded.SkipPrevious, null, tint = it)
-        }
-        NeonButton(Modifier.weight(1.6f), onClick = cb.onPlayPause, filled = true, label = if (now.isPlaying) "Pause" else "Play") {
-            Icon(if (now.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = it)
-        }
-        NeonButton(Modifier.weight(1f), onClick = cb.onNext, label = "Next") {
-            Icon(Icons.Rounded.SkipNext, null, tint = it)
-        }
-    }
-}
-
-@Composable
-private fun EmptyPanel(tag: String, tagColor: Color, title: String, body: String, action: String, onAction: () -> Unit, bars: AudioBars) {
-    val c = LocalNeon.current
-    Text(tag, style = NeonType.readout, color = tagColor)
-    Spacer(Modifier.height(10.dp))
-    Glitch(trigger = tag) { Text(title, style = NeonType.title, color = c.text) }
-    Spacer(Modifier.height(4.dp))
-    Text(body, style = NeonType.label.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp, lineHeight = 19.sp), color = c.dim)
-    Spacer(Modifier.height(12.dp))
-    BarVisualizer(bars, isPlaying = false, low = c.line, high = c.line, off = c.line.copy(alpha = 0.25f), segments = 4,
-        modifier = Modifier.fillMaxWidth().height(14.dp))
-    Spacer(Modifier.height(12.dp))
-    NeonButton(Modifier.fillMaxWidth(), onClick = onAction, filled = true, label = action) { tint ->
-        Text("[ $action ]", style = NeonType.readoutLarge.copy(fontWeight = FontWeight.Bold), color = tint)
-    }
-}
-
-/** A thin line with five-percent ticks and a bar thumb; tap or drag to seek. */
-@Composable
-private fun NeonSeek(now: NowPlaying, onSeek: (Long) -> Unit) {
-    if (now.durationMs <= 0) return
-    val c = LocalNeon.current
-    var tick by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(now.isPlaying) { while (now.isPlaying) withFrameMillis { tick = it } }
-    var drag by remember { mutableStateOf<Float?>(null) }
-    val live = tick.let { (now.positionNow().toFloat() / now.durationMs).coerceIn(0f, 1f) }
-    val f = drag ?: live
-    Canvas(
-        Modifier
-            .fillMaxWidth()
-            .height(26.dp)
-            .claimsHorizontalSwipes(LocalLedger.current)
-            .pointerInput(now.durationMs) {
-                detectTapGestures { pos -> onSeek(((pos.x / size.width).coerceIn(0f, 1f) * now.durationMs).toLong()) }
-            }
-            .pointerInput(now.durationMs) {
-                detectHorizontalDragGestures(
-                    onDragStart = { pos -> drag = (pos.x / size.width).coerceIn(0f, 1f) },
-                    onDragEnd = { drag?.let { onSeek((it * now.durationMs).toLong()) }; drag = null },
-                    onDragCancel = { drag = null },
-                ) { change, dx ->
-                    change.consume()
-                    drag = ((drag ?: live) + dx / size.width).coerceIn(0f, 1f)
-                }
-            }
-            .semantics { contentDescription = "Seek. ${formatTime(now.positionNow())} of ${formatTime(now.durationMs)}" },
-    ) {
-        val y = size.height / 2
-        drawLine(c.line, Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
-        for (i in 0..20) {
-            val x = size.width * i / 20f
-            val th = if (i % 5 == 0) 6.dp.toPx() else 3.dp.toPx()
-            drawLine(if (x <= size.width * f) c.accent.copy(alpha = 0.7f) else c.line, Offset(x, y - th), Offset(x, y + th), 1.dp.toPx())
-        }
-        drawLine(c.accent, Offset(0f, y), Offset(size.width * f, y), 2.5.dp.toPx())
-        val tw = if (drag != null) 6.dp.toPx() else 4.dp.toPx()
-        val tH = if (drag != null) size.height else size.height * 0.7f
-        drawRect(c.signal, Offset(size.width * f - tw / 2, y - tH / 2), Size(tw, tH))
-    }
-    val shown = (f * now.durationMs).toLong()
-    Row(Modifier.fillMaxWidth()) {
-        Text(formatTime(shown), style = NeonType.readout, color = c.text)
-        Spacer(Modifier.weight(1f))
-        Text("-" + formatTime(now.durationMs - shown), style = NeonType.readout, color = c.dim)
-    }
-}
-
-/** A chamfered button: outlined, or filled with the accent. It flashes the signal colour on press. */
-@Composable
-fun NeonButton(
-    modifier: Modifier,
-    onClick: () -> Unit,
-    label: String,
-    filled: Boolean = false,
-    height: Dp = 48.dp,
-    content: @Composable (Color) -> Unit,
-) {
-    val c = LocalNeon.current
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val shape = chamfer(10.dp)
-    val bg = when {
-        pressed -> c.signal
-        filled -> c.accent
-        else -> Color.Transparent
-    }
-    Box(
+    val (h, m) = hm(now, android.text.format.DateFormat.is24HourFormat(context))
+    BoxWithConstraints(
         modifier
-            .height(height)
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, if (filled || pressed) Color.Transparent else c.line, shape)
-            .clickable(interactionSource = source, indication = null, onClickLabel = label, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
+            .fillMaxWidth()
+            // Tap does nothing on purpose; double-tap flips through the faces.
+            .pointerInput(face) {
+                detectTapGestures(onDoubleTap = { onFace(NeonClock.entries[(face.ordinal + 1) % NeonClock.entries.size]) })
+            }
+            .semantics { contentDescription = "$h:$m. Double-tap to change the clock" },
     ) {
-        content(if (filled || pressed) c.onAccent else c.text)
+        val tick = glitchTick(now)
+        when (face) {
+            NeonClock.Hud -> Skyline(h, m, now.second, maxWidth, tick)
+            NeonClock.Ring -> Orbit(h, m, now, maxWidth, tick)
+            NeonClock.Stack -> Tower(h, m, maxWidth, tick)
+        }
     }
 }
 
-// ---------------------------------------------------------------- dock
+/** Skyline: the time in one line, wall to wall. */
+@Composable
+private fun Skyline(h: String, m: String, second: Int, width: Dp, tick: Int) {
+    val c = LocalNeon.current
+    val size = fitSize(4, true, width - 2.dp)
+    val st = digitStyle(size)
+    Column {
+        SecondsRail(second)
+        Spacer(Modifier.height(10.dp))
+        Glitch(trigger = tick, durationMs = 520) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Digits(h, st, c.accent)
+                Box(Modifier.graphicsLayer { alpha = if (second % 2 == 0) 1f else 0.35f }) { Digits(":", st, c.accent) }
+                Digits(m, st, c.text)
+            }
+        }
+    }
+}
 
+/** Orbit: a ring of sixty seconds that rises from behind the skyline like a second moon. */
+@Composable
+private fun Orbit(h: String, m: String, now: LocalDateTime, width: Dp, tick: Int) {
+    val c = LocalNeon.current
+    val d = width * 0.86f
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(d), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val st = 9.dp.toPx()
+                val box = Size(size.width - st, size.height - st)
+                for (i in 0 until 60) {
+                    val on = i <= now.second
+                    drawArc(if (i == now.second) c.text else if (on) c.accent else c.text.copy(alpha = 0.20f),
+                        -90f + i * 6f + 0.7f, 4.6f, false, Offset(st / 2, st / 2), box, style = Stroke(st))
+                }
+                // The hour hand is a moon on an inner orbit.
+                val a = Math.toRadians(-90.0 + (now.hour % 12 + now.minute / 60.0) * 30.0)
+                val r = size.width / 2 - 26.dp.toPx()
+                drawCircle(c.text.copy(alpha = 0.22f), r, style = Stroke(1.dp.toPx()))
+                drawCircle(c.signal, 7.dp.toPx(), Offset(center.x + (r * Math.cos(a)).toFloat(), center.y + (r * Math.sin(a)).toFloat()))
+            }
+            Glitch(trigger = tick) {
+                val st = digitStyle(fitSize(4, true, d * 0.68f))
+                Row {
+                    Digits(h, st, c.accent)
+                    Digits(":", st, c.accent)
+                    Digits(m, st, c.text)
+                }
+            }
+        }
+    }
+}
+
+/** Tower: hours stacked on minutes, as tall as a building. */
+@Composable
+private fun Tower(h: String, m: String, width: Dp, tick: Int) {
+    val c = LocalNeon.current
+    val st = digitStyle(fitSize(2, false, width * 0.54f))
+    Glitch(trigger = tick) {
+        Column {
+            Digits(h, st, c.accent)
+            Spacer(Modifier.height(14.dp))
+            Digits(m, st, c.text)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- signs
+
+/** Your home apps, hung as hex signs off the building on the right. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NeonDock(
+private fun AppSigns(
     favorites: List<AppInfo>,
     mono: Boolean,
     onLaunch: (AppInfo, Rect?) -> Unit,
     onRemove: (AppInfo) -> Unit,
     onAppInfo: (AppInfo) -> Unit,
+    modifier: Modifier,
 ) {
     val c = LocalNeon.current
     val ledger = LocalLedger.current
-    if (favorites.isEmpty()) return
-    Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("QUICKHACKS", style = NeonType.readout, color = c.dim)
-            Spacer(Modifier.width(10.dp))
-            Box(Modifier.weight(1f).height(1.dp).background(c.line))
-            Spacer(Modifier.width(10.dp))
-            Text("%02d".format(favorites.size.coerceAtMost(5)), style = NeonType.readout, color = c.accent)
-        }
-        Spacer(Modifier.height(10.dp))
-        favorites.take(5).chunked(5).forEach { row ->
-            Row(Modifier.fillMaxWidth()) {
-                row.forEach { app ->
-                    var menu by remember { mutableStateOf(false) }
-                    var bounds by remember { mutableStateOf<Rect?>(null) }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Box(
-                            Modifier
-                                .padding(vertical = 6.dp)
-                                .size(58.dp)
-                                .clip(chamfer(10.dp))
-                                .background(c.panel.copy(alpha = 0.7f))
-                                .border(1.dp, c.line, chamfer(10.dp))
-                                .onGloballyPositioned { bounds = it.boundsInRoot() }
-                                .combinedClickable(
-                                    onClickLabel = "Open ${app.label}",
-                                    onLongClick = { ledger.childHandled(); menu = true },
-                                    onClick = { onLaunch(app, bounds) },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            NativeIcon(app, mono, Modifier.size(40.dp))
-                        }
-                        AppMenu(
-                            expanded = menu,
-                            onDismiss = { menu = false },
-                            isFavorite = true,
-                            onToggleFavorite = { onRemove(app) },
-                            onAppInfo = { onAppInfo(app) },
-                            onUninstall = null,
-                        )
-                    }
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        favorites.take(5).forEachIndexed { i, app ->
+            var menu by remember { mutableStateOf(false) }
+            var bounds by remember { mutableStateOf<Rect?>(null) }
+            Row(
+                Modifier.combinedClickable(
+                    interactionSource = null, indication = null,
+                    onClickLabel = "Open ${app.label}",
+                    onLongClickLabel = "Options",
+                    onLongClick = { ledger.childHandled(); menu = true },
+                    onClick = { onLaunch(app, bounds) },
+                ).semantics { contentDescription = app.label },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.padding(vertical = 4.dp).size(50.dp).onGloballyPositioned { bounds = it.boundsInRoot() }) {
+                    NativeIcon(app, mono, Modifier.fillMaxSize(), tint = c.sign(i))
+                    AppMenu(menu, { menu = false }, isFavorite = true, onToggleFavorite = { onRemove(app) }, onAppInfo = { onAppInfo(app) }, onUninstall = null)
                 }
-                repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
+                // The arm that holds it to the wall.
+                Canvas(Modifier.width(9.dp).height(2.dp)) { drawRect(c.sign(i).copy(alpha = 0.6f)) }
             }
         }
     }
 }
-

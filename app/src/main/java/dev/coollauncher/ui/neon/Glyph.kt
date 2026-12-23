@@ -17,16 +17,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import dev.coollauncher.data.AppInfo
 import kotlin.math.abs
 
-/** True where app icons should be drawn as Neon glyphs (set by the Neon look). */
+/** True where app icons should be drawn as single-colour glyphs. */
 val LocalGlyphIcons = compositionLocalOf { false }
-
-/** True while the Neon look is on, for the street names (Vault, Ripperdoc, ...). */
-val LocalNeonLook = compositionLocalOf { false }
 
 /**
  * Turns any app icon into a single-colour glyph: the app's own themed icon when it has one,
@@ -35,6 +34,9 @@ val LocalNeonLook = compositionLocalOf { false }
  */
 object Glyphs {
     private val cache = LruCache<Int, ImageBitmap>(400)
+
+    /** The least of the icon a real glyph can cover: a single thin letter. */
+    private const val THIN = 0.012f
 
     fun of(app: AppInfo): ImageBitmap = app.mono ?: of(app.icon, fullBleed = app.isAdaptive)
 
@@ -71,12 +73,14 @@ object Glyphs {
         fun mask(test: (Int) -> Boolean) = BooleanArray(n * n) { i -> (px[i] ushr 24) >= 128 && test(px[i]) }
         var m = if (bg != null) mask { dist(it, bg) > 70 } else mask { true }
         val coverage = m.count { it } / (n * n).toFloat()
-        if (coverage < 0.03f || coverage > 0.6f) {
+        if (coverage < THIN || coverage > 0.6f) {
             // Couldn't separate by colour: fall back to the brighter half of the icon.
             val lums = px.filter { (it ushr 24) >= 128 }.map(::lum)
             val mid = if (lums.isEmpty()) 128f else lums.average().toFloat()
             m = mask { lum(it) > mid + 12 }
-            if (m.count { it } / (n * n).toFloat() < 0.03f) m = mask { lum(it) < mid - 12 }
+            if (m.count { it } / (n * n).toFloat() < THIN) m = mask { lum(it) < mid - 12 }
+            // Never a blank sign: a flat icon shows its silhouette.
+            if (m.count { it } / (n * n).toFloat() < THIN) m = mask { true }
         }
         val out = IntArray(n * n) { if (m[it]) -0x1 else 0 }
         return Bitmap.createBitmap(out, n, n, Bitmap.Config.ARGB_8888).asImageBitmap()
@@ -92,26 +96,30 @@ object Glyphs {
     private fun lum(p: Int) = 0.299f * (p shr 16 and 0xFF) + 0.587f * (p shr 8 and 0xFF) + 0.114f * (p and 0xFF)
 }
 
-/** An app as a Neon glyph in a hex badge: hairline frame, accent glyph. */
+/** An app as a hex sign: a dark plate, one tube around it and the glyph, all in one colour. */
 @Composable
 fun GlyphIcon(app: AppInfo, modifier: Modifier = Modifier, tint: Color? = null) {
     val c = LocalNeon.current
     val glyph = remember(app.key, app.icon) { Glyphs.of(app) }
+    val col = tint ?: c.accent
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height * 0.9f
-            val top = (size.height - h) / 2
-            val q = w * 0.25f
-            val hex = Path().apply {
-                moveTo(q, top); lineTo(w - q, top); lineTo(w, top + h / 2); lineTo(w - q, top + h); lineTo(q, top + h); lineTo(0f, top + h / 2); close()
-            }
-            drawPath(hex, c.panelHi)
-            drawPath(hex, c.line, style = Stroke(1.dp.toPx()))
-            // A tick on the top-left edge.
-            drawLine(c.accent, androidx.compose.ui.geometry.Offset(q, top), androidx.compose.ui.geometry.Offset(q + w * 0.16f, top), 2.dp.toPx())
+            val hex = hexPath(size, 1.dp.toPx())
+            drawPath(hex, lerp(c.bg, col, 0.09f))
+            drawPath(hex, col.copy(alpha = 0.55f), style = Stroke(1.2.dp.toPx()))
         }
-        Image(glyph, contentDescription = null, colorFilter = ColorFilter.tint(tint ?: c.accent),
-            modifier = Modifier.fillMaxSize(0.52f))
+        Image(glyph, contentDescription = null, colorFilter = ColorFilter.tint(col), modifier = Modifier.fillMaxSize(0.52f))
+    }
+}
+
+/** A flat-topped hexagon filling [size], inset by [inset]. */
+internal fun hexPath(size: Size, inset: Float = 0f): Path {
+    val w = size.width - inset * 2
+    val h = size.height * 0.9f - inset * 2
+    val top = (size.height - h) / 2
+    val q = w * 0.25f
+    return Path().apply {
+        moveTo(inset + q, top); lineTo(inset + w - q, top); lineTo(inset + w, top + h / 2)
+        lineTo(inset + w - q, top + h); lineTo(inset + q, top + h); lineTo(inset, top + h / 2); close()
     }
 }
