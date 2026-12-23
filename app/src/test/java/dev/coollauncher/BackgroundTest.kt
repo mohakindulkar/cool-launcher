@@ -4,6 +4,8 @@ import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -60,6 +62,50 @@ class BackgroundTest {
         compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
         pass(3)
         assertTrue("did not come back", ticks > before)
+    }
+
+    /** The city keeps moving on a warm phone, rests when left alone, and one touch starts it again. */
+    @Test fun theCityMovesWarmRestsAndWakes() {
+        val owner = Owner().apply { lifecycle.currentState = Lifecycle.State.RESUMED }
+        lateinit var clock: dev.coollauncher.ui.neon.CityClock
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) { clock = dev.coollauncher.ui.neon.rememberCityClock(running = true, eased = true, wake = 0) }
+        }
+        fun pass(s: Long) { compose.mainClock.advanceTimeBy(s * 1000); compose.waitForIdle() }
+        fun moved(s: Long): Float { val a = clock.seconds.floatValue; pass(s); return clock.seconds.floatValue - a }
+        assertTrue("a warm phone froze the city", moved(5) > 4f)
+        assertEquals("rain should be falling", 1f, clock.flow.floatValue)
+        pass(200)
+        assertEquals("still drawing for nobody", 0f, moved(10))
+        assertEquals("rain left hanging in the air", 0f, clock.flow.floatValue)
+        compose.runOnUiThread { clock.wake() }; compose.waitForIdle()
+        assertTrue("a touch did not wake the city", moved(5) > 4f)
+        assertEquals(1f, clock.flow.floatValue)
+    }
+
+    /** The same through home itself: a thumb anywhere on the screen is enough. */
+    @Test fun touchingHomeWakesTheCity() {
+        val owner = Owner().apply { lifecycle.currentState = Lifecycle.State.RESUMED }
+        compose.mainClock.autoAdvance = false
+        var clock: dev.coollauncher.ui.neon.CityClock? = null
+        dev.coollauncher.ui.neon.onCityClock = { clock = it }
+        try {
+            compose.setContent {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    NeonTheme(dev.coollauncher.data.Accent.Acid, dev.coollauncher.ui.neon.NeonMode.Nominal) { Fixtures.Home(music = dev.coollauncher.ui.neon.MusicState.Idle, alive = true) }
+                }
+            }
+            fun moved(s: Long): Float { val a = clock!!.seconds.floatValue; compose.mainClock.advanceTimeBy(s * 1000); compose.waitForIdle(); return clock!!.seconds.floatValue - a }
+            compose.mainClock.advanceTimeBy(100)
+            assertTrue(moved(2) > 1f)
+            clock!!.left = 100
+            moved(2)
+            assertEquals(0f, moved(2))
+            compose.onRoot().performTouchInput { down(center); up() }
+            compose.waitForIdle()
+            assertTrue("a touch did not wake the city", moved(2) > 1f)
+        } finally { dev.coollauncher.ui.neon.onCityClock = null }
     }
 
     @Test fun aGameClosesTheLauncherAndFreesTheCity() {

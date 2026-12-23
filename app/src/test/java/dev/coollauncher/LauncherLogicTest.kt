@@ -13,6 +13,8 @@ import dev.coollauncher.ui.neon.cityWeather
 import dev.coollauncher.ui.neon.skyPhase
 import dev.coollauncher.data.SwipeSlot
 import dev.coollauncher.system.PhoneState
+import dev.coollauncher.system.Strain
+import dev.coollauncher.system.strainOf
 import dev.coollauncher.ui.neon.AdTap
 import dev.coollauncher.ui.neon.District
 import dev.coollauncher.ui.neon.adsFor
@@ -88,6 +90,9 @@ class LauncherLogicTest {
         assertTrue(skies.zipWithNext().all { (a, b) -> a != b })
         assertTrue(views.chunked(24).all { day -> day.windowed(4).all { it.toSet().size == 4 } })
         assertTrue(skies.chunked(4).all { it.toSet().size == 4 })
+        assertEquals(CityWeather.entries.toSet() - CityWeather.Cloud, skies.toSet())
+        // Blossom belongs to Lantern Row alone.
+        assertTrue(skies.withIndex().filter { it.value == CityWeather.Sakura }.all { views[it.index / 4] == District.Lantern })
     }
 
     /** What's wrong with the phone always comes before the noise, and there's enough noise to go round. */
@@ -97,5 +102,11 @@ class LauncherLogicTest {
         assertEquals(listOf(AdTap.BatterySaver, AdTap.ClearRam), low.take(2).map { it.tap })
         assertTrue(low.drop(2).all { it.tap == AdTap.Next })
         for (d in District.entries) assertTrue(adsFor(PhoneState(70, false, 30f, 3_000L, 7_200L), CityWeather.Fog, 24, now, d, "Song").size >= 13)
+    }
+
+    /** Warm after a game, or on battery saver, slows the city. Only overheating stops it. */
+    @Test fun aWarmPhoneOnlySlowsTheCity() {
+        assertEquals(listOf(Strain.None, Strain.None, Strain.Eased, Strain.Stopped, Strain.Stopped), (0..4).map { strainOf(false, it) })
+        assertEquals(Strain.Eased, strainOf(true, 0))
     }
 }

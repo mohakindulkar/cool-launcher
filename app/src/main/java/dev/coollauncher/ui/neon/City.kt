@@ -62,7 +62,7 @@ import kotlin.random.Random
  *
  * The buildings are painted once into three bitmaps off the main thread, and again only when
  * something they show has changed. Each frame is then three images plus a few hundred short
- * lines for rain and traffic, and those run at 30 fps and stop after a minute of no touches.
+ * lines for rain and traffic, and those run at 30 fps and stop three minutes after the last touch.
  */
 
 /** Margin on each side of the bitmaps, as a share of the screen width, for parallax. */
@@ -82,7 +82,7 @@ fun skyPhase(hour: Int, mode: NeonMode): SkyPhase = when {
     else -> SkyPhase.Night
 }
 
-enum class CityWeather { Clear, Cloud, Fog, Rain, Storm, Snow }
+enum class CityWeather { Clear, Cloud, Fog, Rain, Storm, Snow, Sakura }
 
 /** Maps the plain-word condition from the weather service to what falls on the city. */
 fun cityWeather(condition: String?): CityWeather = when (condition) {
@@ -159,23 +159,45 @@ fun rememberCity(spec: CitySpec?, inline: Boolean = false): CityArt? {
     return art?.takeIf { spec == null || (it.spec.width == spec.width && it.spec.height == spec.height) }
 }
 
+/** The city's clock: [seconds] drives rain and traffic, [flow] is 1 while they move and 0 at rest. */
+class CityClock {
+    val seconds = mutableFloatStateOf(0f)
+    val flow = mutableFloatStateOf(0f)
+    internal var left = CITY_AWAKE_MS
+    internal var asleep by mutableStateOf(false)
+
+    /** Any touch keeps the city going, or starts it again. */
+    fun wake() { left = CITY_AWAKE_MS; asleep = false }
+}
+
+/** For tests: hands over the clock home is using. */
+internal var onCityClock: ((CityClock) -> Unit)? = null
+
+private const val CITY_AWAKE_MS = 180_000L
+
 /**
- * Seconds since the city woke, for rain and traffic. Ticks at 30 fps while [running], and
- * rests after a minute so a phone left on the home screen isn't redrawing for nobody.
+ * Ticks at 30 fps while [running], or 15 when [eased]. It rests three minutes after the last
+ * touch, so a phone left on the home screen isn't redrawing for nobody. The rain thins out as it
+ * stops, rather than hanging in the air.
  */
 @Composable
-fun rememberCityTime(running: Boolean, wake: Any?): FloatState {
-    val t = remember { mutableFloatStateOf(0f) }
-    WhileVisible(running to wake, Lifecycle.State.RESUMED) {
-        if (!running) return@WhileVisible
-        var left = 60_000L
-        while (left > 0) {
-            delay(33)
-            left -= 33
-            t.floatValue += 0.033f
+fun rememberCityClock(running: Boolean, eased: Boolean, wake: Any?): CityClock {
+    val clock = remember { CityClock().also { onCityClock?.invoke(it) } }
+    LaunchedEffect(wake) { clock.wake() }
+    LaunchedEffect(running) { if (!running) clock.flow.floatValue = 0f }
+    WhileVisible(listOf(running, eased, clock.asleep), Lifecycle.State.RESUMED) {
+        if (!running || clock.asleep) return@WhileVisible
+        clock.left = CITY_AWAKE_MS
+        val step = if (eased) 66L else 33L
+        while (clock.left > 0) {
+            delay(step)
+            clock.left -= step
+            clock.seconds.floatValue += step / 1000f
+            clock.flow.floatValue = minOf(1f, clock.flow.floatValue + step / 600f, clock.left / 2500f).coerceAtLeast(0f)
         }
+        clock.asleep = true
     }
-    return t
+    return clock
 }
 
 // ---------------------------------------------------------------- painting
@@ -189,7 +211,7 @@ internal class Painter(private val context: Context, val s: CitySpec) {
     val bleed = w * BLEED
     val full = w + bleed * 2
     val dull = when (s.weather) {
-        CityWeather.Clear -> 0f
+        CityWeather.Clear, CityWeather.Sakura -> 0f
         CityWeather.Cloud, CityWeather.Snow -> 0.35f
         CityWeather.Rain -> 0.5f
         CityWeather.Fog, CityWeather.Storm -> 0.62f
@@ -223,6 +245,10 @@ internal class Painter(private val context: Context, val s: CitySpec) {
         val col = android.graphics.Canvas(mid).run { translate(bleed, -midTop.toFloat()); paintMid(this) }
         val near = Bitmap.createBitmap(full.roundToInt(), s.height - nearTop, Bitmap.Config.ARGB_8888)
         android.graphics.Canvas(near).run { translate(bleed, -nearTop.toFloat()); paintNear(this) }
+        if (s.weather == CityWeather.Snow) {
+            settleSnow(mid, mid.height, 2.2f)
+            settleSnow(near, (h * GROUND).roundToInt() - nearTop, 2.8f)
+        }
         wetStreet(back, mid, midTop, near, nearTop)
         return CityArt(s, seal(back), seal(mid), seal(near), midTop, nearTop, col)
     }
@@ -267,13 +293,13 @@ internal class Painter(private val context: Context, val s: CitySpec) {
             }
         }
         // Long flat smog bands, heavier the worse the weather.
-        val bands = if (s.weather == CityWeather.Clear) 4 else 11
+        val bands = if (dull == 0f) 4 else 11
         repeat(bands) {
             val y = h * (0.10f + rnd.nextFloat() * 0.42f)
             val bh = (10 + rnd.nextInt(34)) * d
             val x = rnd.nextFloat() * full - bleed
             val bw = w * (0.5f + rnd.nextFloat() * 0.7f)
-            val tone = lerp(low, sky.top, 0.35f).copy(alpha = if (s.weather == CityWeather.Clear) 0.10f else 0.24f)
+            val tone = lerp(low, sky.top, 0.35f).copy(alpha = if (dull == 0f) 0.10f else 0.24f)
             p.shader = RadialGradient(0f, 0f, 1f, tone.toArgb(), tone.copy(alpha = 0f).toArgb(), Shader.TileMode.CLAMP).apply {
                 setLocalMatrix(android.graphics.Matrix().apply { setScale(bw / 2, bh); postTranslate(x, y) })
             }
@@ -528,7 +554,7 @@ internal class Painter(private val context: Context, val s: CitySpec) {
 
     /** Dissolves the lower part of what's painted so far into [into], keeping the silhouette. */
     fun fadeFeet(g: android.graphics.Canvas, into: Color) {
-        val a = when (s.weather) { CityWeather.Fog -> 0.85f; CityWeather.Clear, CityWeather.Cloud -> 0.42f; else -> 0.55f }
+        val a = when (s.weather) { CityWeather.Fog -> 0.85f; CityWeather.Clear, CityWeather.Cloud, CityWeather.Sakura -> 0.42f; else -> 0.55f }
         p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
         p.shader = LinearGradient(0f, h * 0.50f, 0f, h * 0.80f, into.copy(alpha = 0f).toArgb(), into.copy(alpha = a).toArgb(), Shader.TileMode.CLAMP)
         g.drawRect(-bleed, h * 0.50f, w + bleed, h, p)
@@ -762,6 +788,8 @@ fun CityFront(
     holo: HoloArt? = null,
     holoAt: Rect = Rect.Zero,
     glitch: () -> Float = { 0f },
+    /** How much of the weather is falling, 0..1; it fades as the city comes to rest. */
+    flow: () -> Float = { 1f },
     /** Where the clock ends now. An older, taller skyline is cut here until the new one is painted. */
     crest: Int = 0,
 ) {
@@ -792,15 +820,12 @@ fun CityFront(
         if (holo != null) drawHolo(holo, holoAt.translate(sx * 0.06f, -ry * 0.10f), colors, t, glitch(), pw, holoCache)
         layer(art.near, -w * BLEED + sx * 0.08f, art.nearTop - ry * 0.13f, w * (1 + BLEED * 2), h - art.nearTop + ry * 0.13f, pw)
 
-        when (art.spec.weather) {
-            CityWeather.Rain -> drawRain(t, 90, 1f, lines, paint, colors)
-            CityWeather.Storm -> drawRain(t, 165, 1.35f, lines, paint, colors)
-            CityWeather.Snow -> repeat(54) { i ->
-                val a = hash(i * 3 + 1); val b = hash(i * 3 + 2); val z = 0.5f + hash(i * 3) * 0.5f
-                val y = ((b + t * 0.045f * z) % 1f) * h
-                val x = a * w + sin(t * 0.7f + i) * 12.dp.toPx()
-                drawCircle(Color.White.copy(alpha = 0.55f * z * colors.bloom), 1.7f.dp.toPx() * z, Offset(x, y))
-            }
+        val fl = flow()
+        if (fl > 0.01f) when (art.spec.weather) {
+            CityWeather.Rain -> drawRain(t, 90, 1f, lines, paint, colors, fl)
+            CityWeather.Storm -> drawRain(t, 165, 1.35f, lines, paint, colors, fl)
+            CityWeather.Sakura -> drawPetals(t, lines, paint, colors, fl)
+            CityWeather.Snow -> drawSnow(t, lines, paint, colors, fl)
             else -> Unit
         }
     }
@@ -811,7 +836,7 @@ internal fun hash(i: Int): Float {
     return x - kotlin.math.floor(x)
 }
 
-private fun DrawScope.drawRain(t: Float, n: Int, speed: Float, buf: FloatArray, paint: Paint, c: NeonColors) {
+private fun DrawScope.drawRain(t: Float, n: Int, speed: Float, buf: FloatArray, paint: Paint, c: NeonColors, flow: Float) {
     val w = size.width
     val h = size.height
     val slant = w * 0.28f / h
@@ -827,9 +852,55 @@ private fun DrawScope.drawRain(t: Float, n: Int, speed: Float, buf: FloatArray, 
             buf[i * 4] = x; buf[i * 4 + 1] = y; buf[i * 4 + 2] = x - len * slant; buf[i * 4 + 3] = y + len
         }
         paint.strokeWidth = (if (depth == 0) 0.8.dp else 1.2.dp).toPx()
-        paint.color = lerp(Color.White, c.signal, 0.25f).copy(alpha = (if (depth == 0) 0.20f else 0.30f) * c.bloom).toArgb()
+        paint.color = lerp(Color.White, c.signal, 0.25f).copy(alpha = (if (depth == 0) 0.20f else 0.30f) * flow * c.bloom).toArgb()
         drawContext.canvas.nativeCanvas.drawLines(buf, 0, count * 4, paint)
     }
+}
+
+/** Snow at three depths, each one draw call. */
+private fun DrawScope.drawSnow(t: Float, buf: FloatArray, paint: Paint, c: NeonColors, flow: Float) {
+    paint.strokeCap = Paint.Cap.ROUND
+    for (depth in 0..2) {
+        val n = listOf(70, 40, 16)[depth]
+        for (i in 0 until n) {
+            val k = i + depth * 200
+            val fall = (hash(k * 3 + 2) + t * (0.030f + 0.022f * depth) * (0.8f + 0.4f * hash(k * 3))) % 1f
+            buf[i * 2] = hash(k * 3 + 1) * size.width + sin(t * 0.7f + k) * (8 + 6 * depth).dp.toPx()
+            buf[i * 2 + 1] = fall * (size.height + 12.dp.toPx()) - 6.dp.toPx()
+        }
+        paint.strokeWidth = (2.0f + 1.5f * depth).dp.toPx()
+        paint.color = Color.White.copy(alpha = (0.42f + 0.18f * depth) * flow * c.bloom).toArgb()
+        drawContext.canvas.nativeCanvas.drawPoints(buf, 0, n * 2, paint)
+    }
+    paint.strokeCap = Paint.Cap.BUTT
+}
+
+/** Cherry petals: short round-ended strokes that swing and turn over as they fall. Two draw calls. */
+private fun DrawScope.drawPetals(t: Float, buf: FloatArray, paint: Paint, c: NeonColors, flow: Float) {
+    val w = size.width
+    val h = size.height
+    paint.strokeCap = Paint.Cap.ROUND
+    for (depth in 0..1) {
+        val n = if (depth == 0) 34 else 16
+        val big = (if (depth == 0) 2.6.dp else 4.4.dp).toPx()
+        for (i in 0 until n) {
+            val k = i + depth * 300
+            val fall = (hash(k * 2 + 7) + t * (if (depth == 0) 0.045f else 0.075f) * (0.7f + 0.6f * hash(k * 3))) % 1f
+            val swing = sin(t * (0.8f + hash(k) * 0.7f) + k)
+            val x = ((hash(k * 5 + 1) + fall * 0.35f) % 1.1f) * w + swing * 20.dp.toPx()
+            val y = fall * (h + big * 8) - big * 4
+            // Turning over: the stroke shortens to a dot and lengthens again.
+            val turn = t * (1.1f + hash(k * 7)) + k * 1.7f
+            val half = big * 0.75f * kotlin.math.abs(kotlin.math.cos(turn * 0.8f)) + 0.1f
+            val dx = kotlin.math.cos(turn) * half
+            val dy = sin(turn) * half
+            buf[i * 4] = x - dx; buf[i * 4 + 1] = y - dy; buf[i * 4 + 2] = x + dx; buf[i * 4 + 3] = y + dy
+        }
+        paint.strokeWidth = big
+        paint.color = lerp(Color(0xFFFF9CC8), Color.White, if (depth == 0) 0.10f else 0.35f).copy(alpha = (if (depth == 0) 0.62f else 0.88f) * flow * (0.4f + 0.6f * c.bloom)).toArgb()
+        drawContext.canvas.nativeCanvas.drawLines(buf, 0, n * 4, paint)
+    }
+    paint.strokeCap = Paint.Cap.BUTT
 }
 
 /** Sky lanes. Full memory is rush hour; a cleared phone is an empty sky. */

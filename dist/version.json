@@ -1,12 +1,12 @@
 {
-  "versionCode": 34,
-  "versionName": "0.7.2",
-  "sizeBytes": 3031105,
-  "notes": "The city moves: four districts and changing weather",
+  "versionCode": 35,
+  "versionName": "0.7.3",
+  "sizeBytes": 3047489,
+  "notes": "The city keeps moving after a game, plus snow and sakura",
   "changes": [
-    "The view changes every hour: corporate core, harbour, housing stacks and Lantern Row",
-    "The city's weather changes every 15 minutes, or follows the real weather if you turn that on in Ripperdoc, Look",
-    "The hologram has eight advertisers with their own marks, and many more lines",
-    "Still one view in memory at a time, and none in game mode"
+    "Fixed: rain and traffic froze after a gaming session. A warm phone now only slows them",
+    "Any touch wakes the city, and it runs three minutes instead of one",
+    "Snow settles on the rooftops, and Lantern Row gets cherry blossom",
+    "Ripperdoc, Look tells you when the phone is holding city motion back, and why"
   ]
 }

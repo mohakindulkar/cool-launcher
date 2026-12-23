@@ -449,7 +449,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                 wasResumed = resumed
             }
             val homeShown = resumed && !drawerVisible && !settingsOpen
-            val homeAlive = cityMotion && homeShown && !phone.strained
+            val homeAlive = cityMotion && homeShown && phone.strain != dev.coollauncher.system.Strain.Stopped
             val playing = nowPlaying?.isPlaying == true
             // Tied to the lifecycle itself, so listening always ends the moment home is left.
             androidx.lifecycle.compose.LifecycleResumeEffect(playing, mic, homeShown) {
@@ -641,7 +641,7 @@ private fun LauncherApp(vm: LauncherViewModel) {
                     hideNav, mediaAccess, mic, isDefaultHome,
                     drawerMode, hiddenApps.size, swipeApps, edgeEnabled, edgeService, edgeHandle,
                     shizuku, Updater.currentVersion, update,
-                    accent = accent, backdrop = backdrop, cityMotion = cityMotion, ads = ads, realWeather = realWeather, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
+                    accent = accent, backdrop = backdrop, cityMotion = cityMotion, ads = ads, realWeather = realWeather, phone = phone, neonClock = neonClock, monoIcons = monoIcons, edgeBackLeft = edgeBackLeft, quickhacks = quickhacks, glyphIcons = glyphIcons,
                     weatherPlace = dev.coollauncher.system.Place.decode(weatherPlace)?.name.orEmpty(),
                     unlockFx = unlockFx, gameMode = gameMode, doubleTapSleep = doubleTapSleep,
                     purgeKeepCount = purgeKeep.size, purgeForceCount = purgeForce.size,

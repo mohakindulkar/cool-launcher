@@ -16,6 +16,19 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.coollauncher.ui.neon.NeonMode
 import kotlinx.coroutines.delay
 
+/**
+ * How hard the phone is working. [Eased] halves the city's frame rate: battery saver, or the
+ * warmth left after a game, which Android can report for many minutes. Only real overheating
+ * ([Stopped]) stops it; anything milder used to, and the city looked broken after every match.
+ */
+enum class Strain { None, Eased, Stopped }
+
+fun strainOf(saver: Boolean, thermalStatus: Int): Strain = when {
+    thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE -> Strain.Stopped
+    saver || thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE -> Strain.Eased
+    else -> Strain.None
+}
+
 /** Live telemetry for the Neon HUD: battery, its temperature and memory in use. */
 data class PhoneState(
     val battery: Int = 100,
@@ -26,8 +39,8 @@ data class PhoneState(
     val ramTotal: Long = 1L,
     /** While charging, Android's own estimate; 0 when it has none. */
     val minutesToFull: Int = 0,
-    /** Battery saver is on or the phone is throttling, so ambient motion rests. */
-    val strained: Boolean = false,
+    /** How much ambient motion the phone can spare. */
+    val strain: Strain = Strain.None,
 ) {
     val ramFraction get() = (ramUsed.toFloat() / ramTotal).coerceIn(0f, 1f)
     val hot get() = tempC >= HOT_C
@@ -77,10 +90,12 @@ fun phoneStateNow(context: Context): PhoneState =
 /** Memory steps of 32 MB: finer than the gauge can show, coarse enough not to redraw for noise. */
 private const val RAM_STEP = 32L * 1024 * 1024
 
-/** Battery saver on, or the phone is throttling: no time for scenery. */
-private fun strained(context: Context): Boolean {
-    val pm = context.getSystemService(PowerManager::class.java) ?: return false
-    return pm.isPowerSaveMode || runCatching { pm.currentThermalStatus }.getOrDefault(0) >= PowerManager.THERMAL_STATUS_MODERATE
+private fun readStrain(context: Context, before: Strain): Strain {
+    val pm = context.getSystemService(PowerManager::class.java) ?: return Strain.None
+    val heat = runCatching { pm.currentThermalStatus }.getOrDefault(0)
+    val now = strainOf(pm.isPowerSaveMode, heat)
+    if (now != before) dev.coollauncher.edge.EdgeLog.add(context, "City motion $now: battery saver ${if (pm.isPowerSaveMode) "on" else "off"}, heat level $heat")
+    return now
 }
 
 /** Live gauges while the launcher is on screen; nothing is read or registered behind other apps. */
@@ -99,7 +114,7 @@ fun rememberPhoneState(): State<PhoneState> {
     WhileVisible(context) {
         while (true) {
             val next = readRam(context, state.value)
-            state.value = next.copy(ramUsed = next.ramUsed / RAM_STEP * RAM_STEP, strained = strained(context))
+            state.value = next.copy(ramUsed = next.ramUsed / RAM_STEP * RAM_STEP, strain = readStrain(context, next.strain))
             delay(4000)
         }
     }

@@ -10,6 +10,15 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="screenshots/drawer_groups.png" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
+## What's new in 0.7.3
+
+- **The city no longer freezes after a game.** A warm phone or battery saver now slows it to half
+  speed; only real overheating or under 15% battery pauses it, and settings say so when it does.
+- It rests three minutes after your last touch instead of one, any touch starts it again, and the
+  rain fades out as it stops instead of hanging in the air.
+- **Snow and sakura.** Snow settles on roofs, wires and cranes. Lantern Row gets cherry trees and
+  falling petals. Each district goes through its own four kinds of weather.
+
 ## What's new in 0.7.2
 
 The city moves.

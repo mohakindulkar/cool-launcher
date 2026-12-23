@@ -73,7 +73,8 @@ fun adsFor(phone: PhoneState, weather: CityWeather, tempC: Int?, now: LocalDateT
             CityWeather.Rain -> { add(Ad("ACID RAIN", "Umbrella ¥900. New skin ¥90,000.", "酸性雨", 9, brand = Brand.Mercy)); add(Ad("DON'T LOOK UP", "Rainwater voids the warranty on your eyes.", "雨", 6, brand = Brand.Civic)) }
             CityWeather.Storm -> { add(Ad("STAY INDOORS", "The lightning is not covered by your plan.", "雷雨", 9, brand = Brand.Civic)); add(Ad("FREE LIGHTNING", "First strike is on us.", "落雷", 5, brand = Brand.Lastlight)) }
             CityWeather.Fog -> { add(Ad("BREATHE LESS", "Clean air, by subscription.", "空気", 2, brand = Brand.Mercy)); add(Ad("CAN'T SEE THE SMOG?", "That's the smog.", "煙霧", 10, brand = Brand.Civic)) }
-            CityWeather.Snow -> add(Ad("IT'S NOT SNOW", "Keep your mouth closed.", "灰", 13, brand = Brand.Civic))
+            CityWeather.Snow -> { add(Ad("IT'S NOT SNOW", "Keep your mouth closed.", "灰", 13, brand = Brand.Civic)); add(Ad("RENT A FIRE", "¥200 a minute. Warmth is extra.", "暖炉", 3, brand = Brand.Tender)) }
+            CityWeather.Sakura -> { add(Ad("PETALS ARE LITTER", "Fines from ¥500 each.", "花見", 1, brand = Brand.Civic)); add(Ad("BLOSSOM SEASON", "Real trees. Viewing by the second.", "桜", 14)); add(Ad("SAKURA RAMEN", "Limited edition. Mostly bark.", "桜麺", 1, brand = Brand.Slurp)) }
             CityWeather.Clear -> add(if (night) Ad("STARS, SPONSORED", "Tonight's sky is brought to you by us.", "星空", 12) else Ad("SUN'S OUT", "Shade rates now apply.", "快晴", 5, brand = Brand.Tender))
             else -> Unit
         }

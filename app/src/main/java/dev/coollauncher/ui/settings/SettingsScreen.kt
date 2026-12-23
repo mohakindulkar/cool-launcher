@@ -70,6 +70,8 @@ import dev.coollauncher.data.EdgeHandle
 import dev.coollauncher.data.NeonClock
 import dev.coollauncher.data.UnlockFx
 import dev.coollauncher.edge.ShizukuState
+import dev.coollauncher.system.PhoneState
+import dev.coollauncher.system.Strain
 import dev.coollauncher.ui.components.NativeIcon
 import dev.coollauncher.ui.neon.ChromaText
 import dev.coollauncher.ui.neon.HexSpinner
@@ -99,6 +101,7 @@ data class SettingsState(
     val cityMotion: Boolean = true,
     val ads: Boolean = true,
     val realWeather: Boolean = false,
+    val phone: PhoneState = PhoneState(),
     val monoIcons: Boolean = false,
     val missingPermissions: Int = 0,
     val edgeBackLeft: Boolean = true,
@@ -217,14 +220,22 @@ fun SettingsScreen(state: SettingsState, actions: SettingsActions, onDismiss: ()
     }
 }
 
+/** What the motion switch does, or, when the phone is holding it back right now, why. */
+private fun motionText(p: PhoneState): String = when {
+    p.strain == Strain.Stopped || p.hot -> "Paused: the phone is overheating. It starts again once it cools down."
+    p.critical -> "Paused: the battery is under 15%. It starts again when you charge."
+    p.strain == Strain.Eased -> "Running at half speed to save power: battery saver is on, or the phone is still warm."
+    else -> "Rain, traffic and storms move. They rest after three minutes without a touch, and pause under 15% battery or when the phone overheats."
+}
+
 @Composable
 private fun LookTab(state: SettingsState, actions: SettingsActions) {
     Label("Backdrop")
     Choice(Backdrop.entries, state.backdrop, { it.label }, actions.onBackdrop)
     if (state.backdrop == Backdrop.City) {
         Hint("The view moves to another of its four districts every hour. Your phone runs it: battery lights the windows and the landmark's column, and memory in use is the traffic.")
-        Toggle("Real weather", "The sky matches the weather outside. Off, the city makes its own and changes it every 15 minutes.", state.realWeather, actions.onRealWeather)
-        Toggle("City motion", "Rain, traffic and storms move. They rest after a minute, and stop when the battery is under 15%, on battery saver, or when the phone is throttling.", state.cityMotion, actions.onCityMotion)
+        Toggle("Real weather", "The sky matches the weather outside. Off, the city makes its own and changes it every 15 minutes: rain, storms, smog, snow, and cherry blossom in Lantern Row.", state.realWeather, actions.onRealWeather)
+        Toggle("City motion", motionText(state.phone), state.cityMotion, actions.onCityMotion)
         Toggle("Targeted ads", "A hologram that reads your gauges and sells you the problem. Tap it for the next one; the low battery and full memory ones open battery saver and clear RAM. Needs the room the Skyline clock leaves. Nothing leaves your phone.", state.ads, actions.onAds)
     } else {
         Item("Wallpaper", "Pick a picture for behind the clock.") { Act("Choose", onClick = actions.onWallpaper) }

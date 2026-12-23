@@ -26,10 +26,16 @@ enum class District(val sign: String) {
 /** One district an hour. The day shifts the order, so nine o'clock isn't always the same place. */
 fun districtAt(now: LocalDateTime): District = District.entries[(now.hour + now.dayOfYear) % 4]
 
-private val WEATHERS = listOf(CityWeather.Clear, CityWeather.Rain, CityWeather.Storm, CityWeather.Fog)
+/** What falls on each part of town, in order. Arranged so no weather ever follows itself, even as the hour changes the view. */
+private fun skiesOf(d: District): List<CityWeather> = when (d) {
+    District.Core -> listOf(CityWeather.Clear, CityWeather.Rain, CityWeather.Storm, CityWeather.Fog)
+    District.Docks -> listOf(CityWeather.Rain, CityWeather.Fog, CityWeather.Storm, CityWeather.Snow)
+    District.Stacks -> listOf(CityWeather.Rain, CityWeather.Storm, CityWeather.Snow, CityWeather.Clear)
+    District.Lantern -> listOf(CityWeather.Sakura, CityWeather.Snow, CityWeather.Rain, CityWeather.Storm)
+}
 
-/** The city makes its own weather, new every quarter of an hour; each district sees all four. */
-fun cityWeatherAt(now: LocalDateTime): CityWeather = WEATHERS[(now.minute / 15 + now.hour + now.dayOfYear) % 4]
+/** The city makes its own weather, new every quarter of an hour; each district goes through its four. */
+fun cityWeatherAt(now: LocalDateTime): CityWeather = skiesOf(districtAt(now))[(now.minute / 15 + now.dayOfYear) % 4]
 
 /*
  * The painters. Each district has a middle layer, with a landmark that carries the battery's light
@@ -500,10 +506,54 @@ private fun Painter.lantern(g: Canvas, x: Float, y: Float, k: Float, hue: Color)
     box(g, x - 2.6f * d * k, y + 11 * d * k, x + 2.6f * d * k, y + 13 * d * k, sky.ink)
 }
 
+/** A cherry tree in full bloom, lit from below by the stalls. */
+private fun Painter.cherry(g: Canvas, x: Float, y: Float, r: Float, seed: Int) {
+    val rnd = Random(seed)
+    val bark = lerp(sky.ink, Color(0xFF4A2A2E), 0.45f * sky.bright)
+    p.style = Paint.Style.STROKE
+    p.strokeCap = Paint.Cap.ROUND
+    line(g, x + 3 * d, h * GROUND, x - 1 * d, y + r * 0.45f, 6f, bark)
+    for ((dx, dy, wide) in listOf(Triple(-0.62f, -0.10f, 3.2f), Triple(0.55f, -0.18f, 3f), Triple(-0.10f, -0.42f, 2.6f), Triple(0.78f, 0.22f, 2f))) line(g, x, y + r * 0.50f, x + dx * r, y + dy * r, wide, bark)
+    p.strokeCap = Paint.Cap.BUTT
+    p.style = Paint.Style.FILL
+    pool(g, x, y, r * 1.7f, Color(0xFFFF8FC2), 0.34f)
+    // Shade first, then blossom, then the light catching the top of it.
+    for ((tone, n, lift) in listOf(Triple(Color(0xFF8E2F62), 70, 0.10f), Triple(Color(0xFFE76BA4), 120, 0f), Triple(Color(0xFFFFC2DC), 90, -0.14f))) {
+        repeat(n) {
+            val a = rnd.nextFloat() * 6.283f
+            val q = kotlin.math.sqrt(rnd.nextFloat())
+            // Three clouds of blossom rather than one ball.
+            val lobe = rnd.nextInt(3)
+            val ox = listOf(-0.52f, 0.50f, 0.02f)[lobe]
+            val oy = listOf(0.06f, 0.00f, -0.34f)[lobe]
+            p.color = lerp(sky.ink, tone, 0.25f + 0.70f * sky.bright).copy(alpha = 0.92f).toArgb()
+            g.drawCircle(x + (ox + cos(a) * q * 0.58f) * r, y + (oy + lift + sin(a) * q * 0.36f) * r, (1.6f + rnd.nextFloat() * 3.2f) * d, p)
+        }
+    }
+    // What's already fallen.
+    repeat(34) { p.color = lerp(sky.ink, Color(0xFFFF9CC8), 0.75f * sky.bright).toArgb(); g.drawCircle(x + (rnd.nextFloat() - 0.5f) * r * 3.4f, h * GROUND - rnd.nextFloat() * 3 * d, (0.7f + rnd.nextFloat() * 0.6f) * d, p) }
+}
+
+/**
+ * Snow lying on every ledge: the layer's own outline in white, with the same outline knocked out a
+ * few pixels lower. It finds the roofs, wires and gate beams by itself, whatever the district.
+ */
+internal fun Painter.settleSnow(layer: android.graphics.Bitmap, floor: Int, deep: Float) {
+    val end = minOf(floor, layer.height)
+    val cap = android.graphics.Bitmap.createBitmap(layer.width, end, android.graphics.Bitmap.Config.ARGB_8888)
+    val g = Canvas(cap)
+    g.drawBitmap(layer, 0f, 0f, null)
+    g.drawColor(lerp(sky.ink, Color(0xFFE6F0FF), 0.18f + 0.64f * sky.bright).toArgb(), android.graphics.PorterDuff.Mode.SRC_ATOP)
+    g.drawBitmap(layer, 0f, deep * d, Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT) })
+    Canvas(layer).drawBitmap(cap, 0f, 0f, null)
+    cap.recycle()
+}
+
 private fun Painter.lanternNear(g: Canvas) {
     val ink = sky.ink
     val ground = h * GROUND
     slum(g, floors = 0.55f)
+    if (s.weather == CityWeather.Sakura) { cherry(g, w * 0.255f, h * 0.678f, w * 0.135f, 61); cherry(g, w * 0.705f, h * 0.692f, w * 0.115f, 62) }
     // The gate into the quarter. You walk under it going in; fewer walk out.
     val red = lerp(ink, Color(0xFFE0283C), 0.22f + 0.38f * sky.bright)
     val gx = w * 0.49f

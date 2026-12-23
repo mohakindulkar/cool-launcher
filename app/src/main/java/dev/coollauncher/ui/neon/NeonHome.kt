@@ -59,6 +59,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.coollauncher.data.AppInfo
@@ -66,6 +68,7 @@ import dev.coollauncher.data.Backdrop
 import dev.coollauncher.data.NeonClock
 import dev.coollauncher.media.AudioBars
 import dev.coollauncher.system.PhoneState
+import dev.coollauncher.system.Strain
 import dev.coollauncher.system.WeatherNow
 import dev.coollauncher.system.greeting
 import dev.coollauncher.ui.components.NativeIcon
@@ -130,7 +133,12 @@ fun NeonHome(
     val density = LocalDensity.current
 
     val home = remember { mutableStateOf<LayoutCoordinates?>(null) }
-    BoxWithConstraints(modifier.fillMaxSize().onPlaced { home.value = it }) {
+    val cityClock = remember { mutableStateOf<CityClock?>(null) }
+    BoxWithConstraints(
+        modifier.fillMaxSize().onPlaced { home.value = it }
+            // Only listens: every touch still reaches whatever is under it.
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) { if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) cityClock.value?.wake() } } },
+    ) {
         val w = constraints.maxWidth
         val h = constraints.maxHeight
         // Where the clock's digits end; the skyline is painted to cover just their feet.
@@ -145,7 +153,9 @@ fun NeonHome(
             phase = phase, weather = sky, colors = c, district = district,
         )
         val art = rememberCity(spec, inlineCity)
-        val time = rememberCityTime(alive && cityOn && !phone.critical, bootKey)
+        val clock = rememberCityClock(alive && cityOn && !phone.critical, phone.strain == Strain.Eased, bootKey to ramPurging)
+        val time = clock.seconds
+        cityClock.value = clock
         val power = rememberPower(bootKey, ramPurging)
         // A new view or new weather arrives with a power cut, the way everything does here.
         val scene = art?.spec?.let { it.district to it.weather }
@@ -197,7 +207,7 @@ fun NeonHome(
         }
         val tear = remember { Animatable(0f) }
         LaunchedEffect(ad) { if (ad != null && alive) { tear.snapTo(1f); tear.animateTo(0f, tween(420)) } }
-        if (cityOn) CityFront(art, c, { traffic }, phone.charging, { power.value }, shift, rise, time, holo = holo.takeIf { at != Rect.Zero }, holoAt = at, glitch = { tear.value }, crest = spec?.crest ?: 0)
+        if (cityOn) CityFront(art, c, { traffic }, phone.charging, { power.value }, shift, rise, time, holo = holo.takeIf { at != Rect.Zero }, holoAt = at, glitch = { tear.value }, flow = { if (inlineCity) 1f else clock.flow.floatValue }, crest = spec?.crest ?: 0)
         if (ad != null && at != Rect.Zero) Box(
             Modifier
                 .offset { IntOffset(at.left.roundToInt(), at.top.roundToInt()) }
