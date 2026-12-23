@@ -42,6 +42,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import dev.coollauncher.R
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.lifecycle.Lifecycle
+import dev.coollauncher.system.WhileVisible
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -132,6 +136,9 @@ object City {
     @Volatile var cached: CityArt? = null
     fun release() { cached = null }
 
+    /** Off in tests, which draw in software. */
+    @Volatile var hardware = true
+
     fun paint(context: Context, s: CitySpec): CityArt = Painter(context, s).paint()
 }
 
@@ -144,7 +151,8 @@ fun rememberCity(spec: CitySpec?, inline: Boolean = false): CityArt? {
     LaunchedEffect(spec) {
         if (spec == null || art?.spec == spec) return@LaunchedEffect
         val made = withContext(Dispatchers.Default) { runCatching { City.paint(context, spec) }.getOrNull() } ?: return@LaunchedEffect
-        City.cached = made
+        // A game may have started while this was being painted; don't hold on to it then.
+        if (!dev.coollauncher.edge.GameMode.active.value) City.cached = made
         art = made
     }
     return art?.takeIf { spec == null || (it.spec.width == spec.width && it.spec.height == spec.height) }
@@ -157,8 +165,8 @@ fun rememberCity(spec: CitySpec?, inline: Boolean = false): CityArt? {
 @Composable
 fun rememberCityTime(running: Boolean, wake: Any?): FloatState {
     val t = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(running, wake) {
-        if (!running) return@LaunchedEffect
+    WhileVisible(running to wake, Lifecycle.State.RESUMED) {
+        if (!running) return@WhileVisible
         var left = 60_000L
         while (left > 0) {
             delay(33)
@@ -208,12 +216,21 @@ private class Painter(private val context: Context, private val s: CitySpec) {
         val back = back()
         val midTop = (s.crest - 90 * d).roundToInt().coerceIn(0, s.height - 10)
         val nearTop = (h * 0.55f).roundToInt()
-        val mid = Bitmap.createBitmap(full.roundToInt(), s.height - midTop, Bitmap.Config.ARGB_8888)
+        // Nothing of the towers shows below the street, so don't store it.
+        val midEnd = ((h * GROUND) + 8 * d).roundToInt().coerceAtMost(s.height)
+        val mid = Bitmap.createBitmap(full.roundToInt(), midEnd - midTop, Bitmap.Config.ARGB_8888)
         val col = android.graphics.Canvas(mid).run { translate(bleed, -midTop.toFloat()); paintMid(this) }
         val near = Bitmap.createBitmap(full.roundToInt(), s.height - nearTop, Bitmap.Config.ARGB_8888)
         android.graphics.Canvas(near).run { translate(bleed, -nearTop.toFloat()); paintNear(this) }
         wetStreet(back, mid, midTop, near, nearTop)
-        return CityArt(s, back.asImageBitmap(), mid.asImageBitmap(), near.asImageBitmap(), midTop, nearTop, col)
+        return CityArt(s, seal(back), seal(mid), seal(near), midTop, nearTop, col)
+    }
+
+    /** Moves a finished painting to graphics memory. Otherwise it's kept twice: here and on the GPU. */
+    private fun seal(b: Bitmap): ImageBitmap {
+        val hw = if (City.hardware) runCatching { b.copy(Bitmap.Config.HARDWARE, false) }.getOrNull() else null
+        if (hw != null) b.recycle()
+        return (hw ?: b).asImageBitmap()
     }
 
     /** Sky, sun or moon, clouds and the far skyline dissolving in haze. Half size: it's all soft. */
@@ -697,7 +714,8 @@ private fun DrawScope.layer(img: ImageBitmap, x: Float, y: Float, w: Float, h: F
 @Composable
 fun CityBack(art: CityArt?, colors: NeonColors, phase: SkyPhase, shift: () -> Float, rise: () -> Float, time: FloatState, modifier: Modifier = Modifier) {
     val sky = remember(phase) { skyOf(phase) }
-    Canvas(modifier.fillMaxSize()) {
+    // Its own layer, so 30 redraws a second in front don't redraw this too.
+    Canvas(modifier.fillMaxSize().graphicsLayer()) {
         if (art == null) {
             drawRect(Brush.verticalGradient(listOf(sky.top, sky.mid, sky.low, sky.ink)))
             return@Canvas
@@ -738,14 +756,16 @@ fun CityFront(
     if (art == null) return
     val lines = remember { FloatArray(4 * 170) }
     val paint = remember { Paint().apply { strokeCap = Paint.Cap.BUTT } }
-    Canvas(modifier.fillMaxSize()) {
+    val holoLayer = rememberGraphicsLayer()
+    val holoCache = remember(holoLayer) { HoloCache(holoLayer) }
+    Canvas(modifier.fillMaxSize().graphicsLayer()) {
         val w = size.width
         val h = size.height
         val pw = power()
         val sx = shift() * w
         val ry = rise() * h
         clipRect(-w * BLEED, if (crest > art.spec.crest + 2.dp.toPx()) crest - ry * 0.07f else -h, w * (1 + BLEED), h * 2) {
-            layer(art.mid, -w * BLEED + sx * 0.045f, art.midTop - ry * 0.07f, w * (1 + BLEED * 2), h - art.midTop, pw)
+            layer(art.mid, -w * BLEED + sx * 0.045f, art.midTop - ry * 0.07f, w * (1 + BLEED * 2), art.mid.height.toFloat(), pw)
         }
 
         // Charging: a bright cell climbs the tower's column.
@@ -757,7 +777,7 @@ fun CityFront(
         }
         val t = time.floatValue
         drawTraffic(t, traffic(), art, colors, sx * 0.055f, -ry * 0.08f)
-        if (holo != null) drawHolo(holo, holoAt.translate(sx * 0.06f, -ry * 0.10f), colors, t, glitch(), pw)
+        if (holo != null) drawHolo(holo, holoAt.translate(sx * 0.06f, -ry * 0.10f), colors, t, glitch(), pw, holoCache)
         layer(art.near, -w * BLEED + sx * 0.08f, art.nearTop - ry * 0.13f, w * (1 + BLEED * 2), h - art.nearTop + ry * 0.13f, pw)
 
         when (art.spec.weather) {

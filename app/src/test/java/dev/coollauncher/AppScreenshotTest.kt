@@ -7,6 +7,7 @@ import dev.coollauncher.edge.ShizukuState
 import dev.coollauncher.ui.drawer.AppDrawer
 import dev.coollauncher.ui.drawer.AppGroup
 import dev.coollauncher.ui.drawer.DrawerActions
+import dev.coollauncher.data.SwipeSlot
 import dev.coollauncher.ui.settings.SettingsActions
 import dev.coollauncher.ui.settings.SettingsScreen
 import dev.coollauncher.ui.settings.SettingsState
@@ -97,7 +98,7 @@ class AppScreenshotTest {
 
     private fun settings(tab: SettingsTab, name: String) = compose.shoot(name) {
         SettingsScreen(
-            SettingsState(true, true, false, true, DrawerMode.Groups, 3, Fixtures.app("Stage Z-Tune"), true, true, EdgeHandle.Subtle,
+            SettingsState(true, true, false, true, DrawerMode.Groups, 3, mapOf(SwipeSlot.LeftTop to Fixtures.app("Stage Z-Tune"), SwipeSlot.LeftMiddle to Fixtures.app("Call of Duty"), SwipeSlot.RightMiddle to Fixtures.app("Spotify"), SwipeSlot.RightBottom to Fixtures.app("WhatsApp")), true, true, EdgeHandle.Subtle,
                 ShizukuState.Ready, "0.7.0", UpdateState.UpToDate, weatherPlace = "Downtown", missingPermissions = 1, purgeKeepCount = 4, purgeForceCount = 2),
             SettingsActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}),
             onDismiss = {}, startTab = tab,

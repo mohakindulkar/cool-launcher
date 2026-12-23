@@ -6,13 +6,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.PowerManager
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleStartEffect
 import dev.coollauncher.ui.neon.NeonMode
 import kotlinx.coroutines.delay
 
@@ -26,6 +26,8 @@ data class PhoneState(
     val ramTotal: Long = 1L,
     /** While charging, Android's own estimate; 0 when it has none. */
     val minutesToFull: Int = 0,
+    /** Battery saver is on or the phone is throttling, so ambient motion rests. */
+    val strained: Boolean = false,
 ) {
     val ramFraction get() = (ramUsed.toFloat() / ramTotal).coerceIn(0f, 1f)
     val hot get() = tempC >= HOT_C
@@ -72,20 +74,32 @@ fun readRam(context: Context, base: PhoneState): PhoneState {
 fun phoneStateNow(context: Context): PhoneState =
     readRam(context, readBattery(context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)), PhoneState()))
 
+/** Memory steps of 32 MB: finer than the gauge can show, coarse enough not to redraw for noise. */
+private const val RAM_STEP = 32L * 1024 * 1024
+
+/** Battery saver on, or the phone is throttling: no time for scenery. */
+private fun strained(context: Context): Boolean {
+    val pm = context.getSystemService(PowerManager::class.java) ?: return false
+    return pm.isPowerSaveMode || runCatching { pm.currentThermalStatus }.getOrDefault(0) >= PowerManager.THERMAL_STATUS_MODERATE
+}
+
+/** Live gauges while the launcher is on screen; nothing is read or registered behind other apps. */
 @Composable
 fun rememberPhoneState(): State<PhoneState> {
     val context = LocalContext.current
     val state = remember { mutableStateOf(phoneStateNow(context)) }
-    DisposableEffect(context) {
+    LifecycleStartEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) { state.value = withChargeTime(c, readBattery(i, state.value)) }
         }
+        // Sticky: the current battery state arrives at once.
         context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        onDispose { runCatching { context.unregisterReceiver(receiver) } }
+        onStopOrDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
-    LaunchedEffect(context) {
+    WhileVisible(context) {
         while (true) {
-            state.value = readRam(context, state.value)
+            val next = readRam(context, state.value)
+            state.value = next.copy(ramUsed = next.ramUsed / RAM_STEP * RAM_STEP, strained = strained(context))
             delay(4000)
         }
     }

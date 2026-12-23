@@ -11,6 +11,7 @@ import dev.coollauncher.ui.neon.NeonMode
 import dev.coollauncher.ui.neon.SkyPhase
 import dev.coollauncher.ui.neon.cityWeather
 import dev.coollauncher.ui.neon.skyPhase
+import dev.coollauncher.data.SwipeSlot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,5 +49,26 @@ class LauncherLogicTest {
         assertEquals(listOf("a", "b"), p.favorites.value)
         assertEquals(setOf("x.y"), p.hiddenPackages.value)
         assertFalse(sp.contains("look") || sp.contains("palette") || sp.contains("themed_icons") || sp.contains("clock_style_v2"))
+    }
+
+    @Test fun sideSwipesSplitTheScreenInThreeEqualBands() {
+        val h = 2400f
+        for (right in listOf(true, false)) {
+            val hits = (0 until 2400).map { SwipeSlot.at(right, it + 0.5f, h) }.groupingBy { it }.eachCount()
+            assertEquals(SwipeSlot.entries.filter { it.right == right }.associateWith { 800 }, hits)
+        }
+        assertEquals(SwipeSlot.LeftBottom, SwipeSlot.at(false, h, h))
+    }
+
+    /** The swipes someone picked before there were six keep working in the matching place. */
+    @Test fun oldSwipeChoicesMoveOver() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val sp = ctx.getSharedPreferences("launcher", 0)
+        sp.edit().putString("swipe_left_pkg", "a.tune").putString("swipe_right_bottom_pkg", "b.music").commit()
+        assertEquals(mapOf("LeftTop" to "a.tune", "RightBottom" to "b.music"), Prefs(ctx).swipePackages.value)
+        val p = Prefs(ctx) // a second start must not lose them
+        p.setSwipePackage(SwipeSlot.RightTop, "c.app")
+        p.setSwipePackage(SwipeSlot.LeftTop, null)
+        assertEquals(mapOf("RightBottom" to "b.music", "RightTop" to "c.app"), Prefs(ctx).swipePackages.value)
     }
 }

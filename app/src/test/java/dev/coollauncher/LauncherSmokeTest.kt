@@ -107,4 +107,45 @@ class LauncherSmokeTest {
         assert(!drawerIsOpen())
         assert(org.robolectric.Shadows.shadowOf(compose.activity).nextStartedActivity == null) { "A short side swipe opened an app" }
     }
+
+    /** Six apps, six swipes: each band of each side opens its own, and an empty band uses the top one. */
+    @Test fun eachBandOpensItsOwnApp() {
+        val slots = dev.coollauncher.data.SwipeSlot.entries
+        val vm = androidx.lifecycle.ViewModelProvider(compose.activity)[LauncherViewModel::class.java]
+        @Suppress("UNCHECKED_CAST")
+        val apps = LauncherViewModel::class.java.getDeclaredField("_apps").apply { isAccessible = true }.get(vm)
+            as kotlinx.coroutines.flow.MutableStateFlow<List<dev.coollauncher.data.AppInfo>>
+        compose.runOnUiThread {
+            apps.value = slots.map { Fixtures.app(it.name) }
+            slots.forEach { vm.prefs.setSwipePackage(it, "pkg.${it.name}") }
+        }
+        until("The six choices did not load") { vm.swipeApps.value.size == 6 }
+        compose.waitForIdle(); step(200) // home draws the change
+        // Listen where the request leaves the app: the connection to Android's launcher service.
+        var opened: String? = null
+        val field = android.content.pm.LauncherApps::class.java.getDeclaredField("mService").apply { isAccessible = true }
+        val repo = LauncherViewModel::class.java.getDeclaredField("repo").apply { isAccessible = true }.get(vm)!!
+        val service = repo.javaClass.getDeclaredField("launcherApps").apply { isAccessible = true }.get(repo)
+        val real = field.get(service)
+        field.set(service, java.lang.reflect.Proxy.newProxyInstance(field.type.classLoader, arrayOf(field.type)) { _, m, args ->
+            if (m.name.startsWith("startActivity")) { opened = args.filterIsInstance<android.content.ComponentName>().first().packageName; null }
+            else if (args == null) m.invoke(real) else m.invoke(real, *args)
+        })
+        try {
+        fun open(slot: dev.coollauncher.data.SwipeSlot, y: Float): String? {
+            opened = null
+            if (slot.right) drag(0.2f, y, 0.85f, y) else drag(0.8f, y, 0.15f, y)
+            until("Swiping at $y for $slot opened nothing") { opened != null }
+            return opened
+        }
+        // Both edges of every band, so the split is really in thirds.
+        for (slot in slots) for (y in listOf(0.03f, 0.30f)) {
+            org.junit.Assert.assertEquals("pkg.${slot.name}", open(slot, slot.band / 3f + y))
+        }
+        compose.runOnUiThread { vm.prefs.setSwipePackage(dev.coollauncher.data.SwipeSlot.LeftMiddle, null) }
+        until("The slot did not clear") { vm.swipeApps.value.size == 5 }
+        compose.waitForIdle(); step(200) // home draws the change
+        org.junit.Assert.assertEquals("pkg.LeftTop", open(dev.coollauncher.data.SwipeSlot.LeftMiddle, 0.5f))
+        } finally { field.set(service, real) } // other tests share it
+    }
 }

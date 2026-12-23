@@ -116,6 +116,8 @@ fun NeonHome(
     rise: () -> Float = { 0f },
     /** Rain, traffic and gauge faults run only while this is true. */
     alive: Boolean = true,
+    /** False while something covers home, so the music bars rest too. */
+    shown: Boolean = true,
     /** Paint the city during composition; for screenshots. */
     inlineCity: Boolean = false,
     now: LocalDateTime = rememberNow(),
@@ -199,7 +201,7 @@ fun NeonHome(
             Modifier.fillMaxSize().then(slide).navigationBarsPadding().padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.Bottom,
         ) {
-            MusicStrip(music, bars, musicCallbacks, replay = bootKey)
+            MusicStrip(music, bars, musicCallbacks, replay = bootKey, shown = shown)
             Spacer(Modifier.height(14.dp))
         }
 

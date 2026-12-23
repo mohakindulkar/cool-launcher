@@ -9,6 +9,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -25,6 +28,9 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.coollauncher.system.PhoneState
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.ceil
 import kotlin.random.Random
 
 /** What tapping an ad does. Most just skip to the next one; some fix the thing they're selling. */
@@ -79,11 +85,14 @@ fun rememberHolo(ad: Ad?, widthPx: Float): HoloArt? {
     }
 }
 
+/** The ad as one finished picture, redrawn only when it changes instead of 30 times a second. */
+class HoloCache(val layer: GraphicsLayer) { internal var key: Any? = null }
+
 /**
  * Draws the hologram in [r]: scan lines, a split-colour headline, and the eye that watches
  * you read it. [t] drifts a scan bar; [glitch] (1..0) tears it apart as the ad changes.
  */
-fun DrawScope.drawHolo(a: HoloArt, r: Rect, c: NeonColors, t: Float, glitch: Float, power: Float) {
+fun DrawScope.drawHolo(a: HoloArt, r: Rect, c: NeonColors, t: Float, glitch: Float, power: Float, cache: HoloCache) {
     if (power < 0.3f) return // blackout
     val col = c.sign(a.ad.hue)
     val u = 1.dp.toPx()
@@ -93,52 +102,68 @@ fun DrawScope.drawHolo(a: HoloArt, r: Rect, c: NeonColors, t: Float, glitch: Flo
     val beam = Brush.verticalGradient(listOf(col.copy(alpha = 0.20f * lum), Color.Transparent), r.bottom, r.bottom + 54 * u)
     drawPath(Path().apply { moveTo(r.left + 10 * u, r.bottom); lineTo(r.right - 10 * u, r.bottom); lineTo(r.center.x + 16 * u, r.bottom + 54 * u); lineTo(r.center.x - 16 * u, r.bottom + 54 * u); close() }, beam)
 
-    fun body() {
-        drawRect(c.bg.copy(alpha = 0.66f), r.topLeft, r.size)
-        drawRect(Brush.verticalGradient(listOf(col.copy(alpha = 0.30f * lum), col.copy(alpha = 0.10f * lum)), r.top, r.bottom), r.topLeft, r.size)
-
-        // Kanji down the side, cut out of a lit strip.
-        val sw = 30 * u
-        drawRect(lerp(c.bg, col, 0.35f + 0.65f * c.bloom), r.topLeft, Size(sw, r.height))
-        var y = r.top + (r.height - a.side.sumOf { it.size.height }) / 2
-        for (k in a.side) { drawText(k, color = c.bg, topLeft = Offset(r.left + (sw - k.size.width) / 2, y)); y += k.size.height }
-
-        val x = r.left + sw + 12 * u
-        drawText(a.brand, color = col, topLeft = Offset(x, r.top + 9 * u))
-        eye(Offset(r.right - 32 * u, r.top + 17 * u), 17 * u, col, c, glitch)
-
-        val hy = r.top + 28 * u
-        val split = 1.6f * u + glitch * 9 * u
-        drawText(a.head, color = c.ghostA.copy(alpha = 0.85f * lum), topLeft = Offset(x - split, hy))
-        drawText(a.head, color = c.ghostB.copy(alpha = 0.85f * lum), topLeft = Offset(x + split, hy))
-        drawText(a.head, color = c.text, topLeft = Offset(x, hy))
-        drawText(a.body, color = lerp(col, c.text, 0.55f), topLeft = Offset(x, hy + a.head.size.height + 5 * u))
-
-        // Scan lines over everything, then one slow bright bar.
-        var ly = r.top
-        while (ly < r.bottom) { drawRect(c.bg.copy(alpha = 0.26f), Offset(r.left, ly), Size(r.width, 1.1f * u)); ly += 3.2f * u }
+    if (glitch <= 0.02f) {
+        val key = listOf(a, c, r.size, power)
+        if (cache.key != key) {
+            cache.key = key
+            cache.layer.compositingStrategy = CompositingStrategy.Offscreen
+            // Drawn through the layer's own scope; borrowing this one would tie it to itself.
+            cache.layer.record(Density(density, fontScale), layoutDirection, IntSize(ceil(r.width).toInt(), ceil(r.height).toInt())) {
+                holoBody(a, Rect(Offset.Zero, r.size), c, 0f, lum)
+            }
+        }
+        translate(r.left, r.top) { drawLayer(cache.layer) }
+        // One slow bright bar.
         val by = r.top + r.height * ((t * 0.16f) % 1f)
         drawRect(Brush.verticalGradient(listOf(Color.Transparent, col.copy(alpha = 0.30f * lum), Color.Transparent), by - 14 * u, by + 14 * u), Offset(r.left, (by - 14 * u).coerceAtLeast(r.top)), Size(r.width, 28 * u.coerceAtMost(r.bottom - by + 14 * u)))
-        // The frame: heavy corners only.
-        val k = 14 * u
-        val st = 2.5f * u
-        drawRect(col, Offset(r.right - k, r.top), Size(k, st)); drawRect(col, Offset(r.right - st, r.top), Size(st, k))
-        drawRect(col, Offset(r.right - k, r.bottom - st), Size(k, st)); drawRect(col, Offset(r.right - st, r.bottom - k), Size(st, k))
+        return
     }
-
     clipRect(r.left - 30 * u, r.top, r.right + 30 * u, r.bottom) {
-        if (glitch <= 0.02f) body()
-        else {
+        run {
             val rnd = Random((glitch * 24).toInt() * 17 + 3)
             val n = 9
             val sh = r.height / n
             for (i in 0 until n) {
                 if (rnd.nextFloat() < glitch * 0.25f) continue // a dropped line
                 val dx = if (rnd.nextFloat() < 0.6f) (rnd.nextFloat() - 0.5f) * 70 * u * glitch else 0f
-                clipRect(r.left - 30 * u, r.top + i * sh, r.right + 30 * u, r.top + (i + 1) * sh) { translate(left = dx) { body() } }
+                clipRect(r.left - 30 * u, r.top + i * sh, r.right + 30 * u, r.top + (i + 1) * sh) { translate(left = dx) { holoBody(a, r, c, glitch, lum) } }
             }
         }
     }
+}
+
+/** Everything on the ad that holds still. */
+private fun DrawScope.holoBody(a: HoloArt, r: Rect, c: NeonColors, glitch: Float, lum: Float) {
+    val col = c.sign(a.ad.hue)
+    val u = 1.dp.toPx()
+    drawRect(c.bg.copy(alpha = 0.66f), r.topLeft, r.size)
+    drawRect(Brush.verticalGradient(listOf(col.copy(alpha = 0.30f * lum), col.copy(alpha = 0.10f * lum)), r.top, r.bottom), r.topLeft, r.size)
+
+    // Kanji down the side, cut out of a lit strip.
+    val sw = 30 * u
+    drawRect(lerp(c.bg, col, 0.35f + 0.65f * c.bloom), r.topLeft, Size(sw, r.height))
+    var y = r.top + (r.height - a.side.sumOf { it.size.height }) / 2
+    for (k in a.side) { drawText(k, color = c.bg, topLeft = Offset(r.left + (sw - k.size.width) / 2, y)); y += k.size.height }
+
+    val x = r.left + sw + 12 * u
+    drawText(a.brand, color = col, topLeft = Offset(x, r.top + 9 * u))
+    eye(Offset(r.right - 32 * u, r.top + 17 * u), 17 * u, col, c, glitch)
+
+    val hy = r.top + 28 * u
+    val split = 1.6f * u + glitch * 9 * u
+    drawText(a.head, color = c.ghostA.copy(alpha = 0.85f * lum), topLeft = Offset(x - split, hy))
+    drawText(a.head, color = c.ghostB.copy(alpha = 0.85f * lum), topLeft = Offset(x + split, hy))
+    drawText(a.head, color = c.text, topLeft = Offset(x, hy))
+    drawText(a.body, color = lerp(col, c.text, 0.55f), topLeft = Offset(x, hy + a.head.size.height + 5 * u))
+
+    // Scan lines over everything.
+    var ly = r.top
+    while (ly < r.bottom) { drawRect(c.bg.copy(alpha = 0.26f), Offset(r.left, ly), Size(r.width, 1.1f * u)); ly += 3.2f * u }
+    // The frame: heavy corners only.
+    val k = 14 * u
+    val st = 2.5f * u
+    drawRect(col, Offset(r.right - k, r.top), Size(k, st)); drawRect(col, Offset(r.right - st, r.top), Size(st, k))
+    drawRect(col, Offset(r.right - k, r.bottom - st), Size(k, st)); drawRect(col, Offset(r.right - st, r.bottom - k), Size(st, k))
 }
 
 /** A machine eye. It shuts as the ad changes and opens on the next one. */

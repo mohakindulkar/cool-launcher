@@ -216,7 +216,7 @@ class EdgeBarService : Service() {
             },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        getSystemService(android.hardware.display.DisplayManager::class.java)?.registerDisplayListener(displayListener, main)
+        displays?.registerDisplayListener(displayListener, main)
         started = true
         screenLocked = keyguardLocked()
         refreshHandle()
@@ -311,6 +311,7 @@ class EdgeBarService : Service() {
     // ---- Game mode ----
 
     private var gameActive = false
+    private val displays by lazy { getSystemService(android.hardware.display.DisplayManager::class.java) }
     private var gameChecks = 0
 
     /**
@@ -363,12 +364,18 @@ class EdgeBarService : Service() {
         labelCache.clear()
         launchable.clear()
         shizukuTasks = null
+        // Games change the refresh rate often, and each change would wake this process.
+        displays?.unregisterDisplayListener(displayListener)
         GameMode.set(true, pkg)
+        // This process is never idle enough for Android to tidy it, so hand the memory back now,
+        // once the launcher's screen has closed, instead of at some moment in the match.
+        main.postDelayed({ if (gameActive) io.execute { Runtime.getRuntime().gc() } }, 2000)
         EdgeLog.add(this, "Game mode on: $pkg")
     }
 
     private fun exitGameMode() {
         gameActive = false
+        displays?.registerDisplayListener(displayListener, main)
         GameMode.set(false, null)
         EdgeLog.add(this, "Game mode off")
         addPanel()
@@ -449,10 +456,11 @@ class EdgeBarService : Service() {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
-            if (displayId != android.view.Display.DEFAULT_DISPLAY) return
+            // Cheapest test first: this also fires on every refresh-rate change.
+            if (fxView == null || fxRunning.value || displayId != android.view.Display.DEFAULT_DISPLAY) return
             val on = getSystemService(android.hardware.display.DisplayManager::class.java)
                 ?.getDisplay(displayId)?.state == android.view.Display.STATE_ON
-            if (!on || fxView == null || fxRunning.value) return
+            if (!on) return
             if (keyguardLocked()) {
                 screenLocked = true
                 main.removeCallbacks(unlockWatch)
@@ -528,7 +536,7 @@ class EdgeBarService : Service() {
             leftView?.let { runCatching { wm.removeView(it) } }
             panelView?.let { runCatching { wm.removeView(it) } }
             removeFx()
-            runCatching { getSystemService(android.hardware.display.DisplayManager::class.java)?.unregisterDisplayListener(displayListener) }
+            runCatching { displays?.unregisterDisplayListener(displayListener) }
             if (gameActive) GameMode.set(false, null)
             owner.stop()
         }

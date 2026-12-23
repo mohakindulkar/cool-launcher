@@ -9,6 +9,7 @@ import dev.coollauncher.data.AppGroups
 import dev.coollauncher.data.AppInfo
 import dev.coollauncher.data.AppRepository
 import dev.coollauncher.data.Prefs
+import dev.coollauncher.data.SwipeSlot
 import dev.coollauncher.edge.EdgeBarService
 import dev.coollauncher.edge.ShizukuState
 import dev.coollauncher.edge.ShizukuTasks
@@ -62,21 +63,21 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             .sortedWith(compareBy({ rank(it.name, renames) }, { it.name.lowercase() }))
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** The app the left swipe opens: the one picked in settings, else anything named Z-Tune. */
-    val swipeLeftApp: StateFlow<AppInfo?> = combine(_apps, prefs.swipeLeftPackage) { apps, pkg ->
-        apps.firstOrNull { it.packageName == pkg }
-            ?: apps.firstOrNull { a -> val l = a.label.lowercase().replace(" ", "").replace("-", ""); "ztune" in l }
+    /**
+     * What each sideways swipe opens, by slot. Left top starts as anything named Z-Tune. A slot
+     * that isn't here does what the top one on its side does; right top is then the Google feed.
+     */
+    val swipeApps: StateFlow<Map<SwipeSlot, AppInfo>> = combine(_apps, prefs.swipePackages) { apps, picked ->
+        SwipeSlot.entries.mapNotNull { slot ->
+            val app = picked[slot.name]?.let { pkg -> apps.firstOrNull { it.packageName == pkg } }
+                ?: if (slot == SwipeSlot.LeftTop) zTune(apps) else null
+            app?.let { slot to it }
+        }.toMap()
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    private fun zTune(apps: List<AppInfo>) =
+        apps.firstOrNull { a -> val l = a.label.lowercase().replace(" ", "").replace("-", ""); "ztune" in l }
             ?: apps.firstOrNull { "ztune" in it.packageName.lowercase().replace(".", "").replace("_", "") }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    /** Lower-half swipes; null means "same as the upper half". */
-    val swipeLeftBottomApp: StateFlow<AppInfo?> = combine(_apps, prefs.swipeLeftBottomPackage) { apps, pkg ->
-        pkg?.let { p -> apps.firstOrNull { it.packageName == p } }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    val swipeRightBottomApp: StateFlow<AppInfo?> = combine(_apps, prefs.swipeRightBottomPackage) { apps, pkg ->
-        pkg?.let { p -> apps.firstOrNull { it.packageName == p } }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val googleApp: StateFlow<AppInfo?> = combine(_apps, prefs.hiddenPackages) { apps, _ ->
         apps.firstOrNull { it.packageName == GOOGLE_APP }

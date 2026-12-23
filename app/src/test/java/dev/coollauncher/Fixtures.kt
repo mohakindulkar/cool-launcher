@@ -69,9 +69,7 @@ object Fixtures {
         key = label, label = label,
         component = ComponentName("pkg.$label", "Main"),
         user = Process.myUserHandle(),
-        icon = glyph(label.take(1)).asImageBitmap(),
-        isAdaptive = true,
-        mono = glyph(label.take(1)).asImageBitmap(),
+        glyph = glyph(label.take(1)).asImageBitmap(),
         native = nativeIcon(label).asImageBitmap(),
         autoGroup = group,
     )

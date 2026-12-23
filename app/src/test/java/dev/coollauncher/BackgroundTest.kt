@@ -1,0 +1,96 @@
+package dev.coollauncher
+
+import android.os.Looper
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import dev.coollauncher.edge.GameMode
+import dev.coollauncher.system.WhileVisible
+import dev.coollauncher.ui.neon.City
+import dev.coollauncher.ui.neon.CityArt
+import dev.coollauncher.ui.neon.CitySpec
+import dev.coollauncher.ui.neon.CityWeather
+import dev.coollauncher.ui.neon.LocalNeon
+import dev.coollauncher.ui.neon.NeonColors
+import dev.coollauncher.ui.neon.NeonTheme
+import dev.coollauncher.ui.neon.SkyPhase
+import kotlinx.coroutines.delay
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** The launcher must cost nothing while something else, above all a game, is in front. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w360dp-h800dp-night-xxhdpi")
+class BackgroundTest {
+    @get:Rule val compose = createComposeRule()
+
+    private class Owner : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry(this)
+    }
+
+    @Test fun timersStopInTheBackgroundAndComeBack() {
+        val owner = Owner().apply { lifecycle.currentState = Lifecycle.State.RESUMED }
+        var ticks = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) { WhileVisible(Unit) { while (true) { ticks++; delay(1000) } } }
+        }
+        fun pass(s: Long) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(s * 1000); compose.waitForIdle() }
+        pass(5)
+        assertTrue("ticked $ticks times", ticks in 4..7)
+        compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.CREATED }
+        val before = ticks
+        pass(60)
+        assertEquals("woke up in the background", before, ticks)
+        compose.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        pass(3)
+        assertTrue("did not come back", ticks > before)
+    }
+
+    @Test fun aGameClosesTheLauncherAndFreesTheCity() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        ctx.getSharedPreferences("launcher", 0).edit().putBoolean("perm_intro_shown", true).commit()
+        City.cached = city()
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            var a: MainActivity? = null
+            s.onActivity { a = it }
+            s.moveToState(Lifecycle.State.CREATED) // Z-Tune, then the game, comes to the front
+            try {
+                GameMode.set(true, "com.activision.callofduty.shooter")
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue("the launcher stayed open behind the game", a!!.isFinishing)
+                assertNull("the city stayed in memory", City.cached)
+            } finally { GameMode.set(false, null) }
+        }
+    }
+
+    /** A budget, so the city can't quietly grow: a 1080 x 2400 phone. */
+    @Test fun cityFitsItsMemoryBudget() {
+        val art = city()
+        val mb = listOf(art.back, art.mid, art.near).map { it.asAndroidBitmap().allocationByteCount / 1048576f }
+        assertTrue("city takes ${mb.sum()} MB", mb.sum() < 16f)
+    }
+
+    private fun city(): CityArt {
+        lateinit var c: NeonColors
+        if (!painted) { compose.setContent { NeonTheme(dev.coollauncher.data.Accent.Acid, dev.coollauncher.ui.neon.NeonMode.Nominal) { colors = LocalNeon.current } }; compose.waitForIdle(); painted = true }
+        c = colors!!
+        return City.paint(ApplicationProvider.getApplicationContext(), CitySpec(1080, 2400, 930, 3f, 60, SkyPhase.Night, CityWeather.Rain, c))
+    }
+    private var painted = false
+    private var colors: NeonColors? = null
+}

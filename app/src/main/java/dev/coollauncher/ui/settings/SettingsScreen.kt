@@ -58,10 +58,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.coollauncher.data.Accent
 import dev.coollauncher.data.AppInfo
+import dev.coollauncher.data.SwipeSlot
 import dev.coollauncher.data.Backdrop
 import dev.coollauncher.data.DrawerMode
 import dev.coollauncher.data.EdgeHandle
@@ -84,7 +86,7 @@ data class SettingsState(
     val isDefaultHome: Boolean,
     val drawerMode: DrawerMode,
     val hiddenCount: Int,
-    val swipeLeftApp: AppInfo?,
+    val swipeApps: Map<SwipeSlot, AppInfo>,
     val edgeEnabled: Boolean,
     val edgeService: Boolean,
     val edgeHandle: EdgeHandle,
@@ -105,8 +107,6 @@ data class SettingsState(
     val purgeKeepCount: Int = 0,
     val purgeForceCount: Int = 0,
     val edgeLog: List<String> = emptyList(),
-    val swipeLeftBottomApp: AppInfo? = null,
-    val swipeRightBottomApp: AppInfo? = null,
     val unlockFx: UnlockFx = UnlockFx.Full,
     val gameMode: Boolean = true,
     val doubleTapSleep: Boolean = true,
@@ -120,7 +120,7 @@ class SettingsActions(
     val onWallpaper: () -> Unit,
     val onDrawerMode: (DrawerMode) -> Unit,
     val onShowHidden: () -> Unit,
-    val onPickSwipeLeft: () -> Unit,
+    val onPickSwipe: (SwipeSlot) -> Unit,
     val onEdgeEnabled: (Boolean) -> Unit,
     val onEdgeHandle: (EdgeHandle) -> Unit,
     val onEnableEdge: () -> Unit,
@@ -142,8 +142,6 @@ class SettingsActions(
     val onPurgeRules: () -> Unit = {},
     val onTestBack: () -> Unit = {},
     val onRestart: () -> Unit = {},
-    val onPickSwipeBottom: (String) -> Unit = {},
-    val onResetSwipeBottom: (String) -> Unit = {},
     val onUnlockFx: (UnlockFx) -> Unit = {},
     val onPreviewUnlockFx: () -> Unit = {},
     val onGameMode: (Boolean) -> Unit = {},
@@ -223,7 +221,7 @@ private fun LookTab(state: SettingsState, actions: SettingsActions) {
     Choice(Backdrop.entries, state.backdrop, { it.label }, actions.onBackdrop)
     if (state.backdrop == Backdrop.City) {
         Hint("The city runs on your phone. Battery lights its windows and the tall tower's column, memory in use is the traffic, and your weather falls on it.")
-        Toggle("City motion", "Rain, traffic and storms move. They rest after a minute, and stop when the battery is under 15%.", state.cityMotion, actions.onCityMotion)
+        Toggle("City motion", "Rain, traffic and storms move. They rest after a minute, and stop when the battery is under 15%, on battery saver, or when the phone is throttling.", state.cityMotion, actions.onCityMotion)
         Toggle("Targeted ads", "A hologram that reads your gauges and sells you the problem. Tap it for the next one; the low battery and full memory ones open battery saver and clear RAM. Needs the room the Skyline clock leaves. Nothing leaves your phone.", state.ads, actions.onAds)
     } else {
         Item("Wallpaper", "Pick a picture for behind the clock.") { Act("Choose", onClick = actions.onWallpaper) }
@@ -263,24 +261,47 @@ private fun AppsTab(state: SettingsState, actions: SettingsActions) {
     ) { Act("Open", onClick = actions.onShowHidden) }
 
     Label("Swipes on the home screen")
-    Hint("Up opens all apps, down opens notifications. Sideways swipes can open different apps on the upper and lower half of the screen.")
-    Item("Right, upper half", "Google feed")
-    Item("Left, upper half", state.swipeLeftApp?.label ?: "Stage Z-Tune isn't installed. Choose an app.", app = state.swipeLeftApp) { Act("Change", onClick = actions.onPickSwipeLeft) }
-    for ((which, app) in listOf("right" to state.swipeRightBottomApp, "left" to state.swipeLeftBottomApp)) {
-        val same = if (which == "right") "Google feed" else state.swipeLeftApp?.label ?: "the upper-half app"
-        Item("${which.replaceFirstChar { it.uppercase() }}, lower half", app?.label ?: "Same as the upper half ($same)", app = app) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (app != null) Act("Reset") { actions.onResetSwipeBottom(which) }
-                Act(if (app == null) "Choose" else "Change") { actions.onPickSwipeBottom(which) }
-            }
-        }
-    }
+    Hint("Up opens all apps, down opens notifications. Sideways, the screen is split into three equal bands, and each can open its own app. Tap one to choose.")
+    SwipeMap(state.swipeApps, actions.onPickSwipe)
 
     Label("Clearing RAM")
     Item(
         "Which apps to stop",
         "Tap the RAM bar on home to stop background apps. Never stopped: ${state.purgeKeepCount}. Always stopped: ${state.purgeForceCount}. Cool Launcher is never stopped.",
     ) { Act("Edit", onClick = actions.onPurgeRules) }
+}
+
+/** The home screen as a map: each app sits at the edge and height you swipe in from. */
+@Composable
+private fun SwipeMap(apps: Map<SwipeSlot, AppInfo>, onPick: (SwipeSlot) -> Unit) {
+    val c = LocalNeon.current
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (right in listOf(true, false)) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (right) "Swipe right" else "Swipe left", style = NeonType.label.copy(fontSize = 15.sp), color = c.text)
+            for (slot in SwipeSlot.entries.filter { it.right == right }) {
+                val app = apps[slot]
+                val name = app?.label ?: when (slot) {
+                    SwipeSlot.RightTop -> "Google feed"
+                    SwipeSlot.LeftTop -> "Choose an app"
+                    else -> "Same as top"
+                }
+                Row(
+                    Modifier.fillMaxWidth().height(66.dp).clip(chamfer(9.dp)).background(c.panelHi)
+                        .clickable(role = Role.Button, onClickLabel = "choose the app") { onPick(slot) }.padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (app != null) {
+                        NativeIcon(app, false, Modifier.size(34.dp))
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(slot.bandName, style = NeonType.readout.copy(fontSize = 13.sp), color = c.dim)
+                        Text(name, style = NeonType.label.copy(fontSize = 15.sp), color = if (app != null || slot == slot.top) c.text else c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -10,6 +10,24 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="screenshots/drawer_groups.png" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
+## What's new in 0.7.1
+
+Six side swipes, and lighter, above all behind games.
+
+- **Three apps on each side.** The home screen is split into three equal bands. Swipe right or left
+  in the top, middle or bottom third to open a different app: six in all. Choose them in
+  Ripperdoc, Apps. Marks on the edge
+  show which third you're in. An empty slot does what the top one does.
+
+- **Quiet in the background.** The clock, gauges, weather and music timers stop the moment you
+  leave home, instead of ticking behind other apps.
+- **Game mode lets go of more.** It drops every cached picture, stops listening for display changes
+  (games switch refresh rate a lot) and hands memory back once, two seconds in.
+- **Less memory.** App icons take about half of what they did or less, and the city lives in graphics
+  memory only.
+- **Smoother drawer.** Icons are prepared while loading, not as you scroll.
+- City motion also rests on battery saver and while the phone is throttling.
+
 ## What's new in 0.7
 
 The Material 3 Expressive look is gone. There is one look now, rebuilt from the ground up.

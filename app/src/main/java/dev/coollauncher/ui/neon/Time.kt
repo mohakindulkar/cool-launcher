@@ -4,11 +4,12 @@ import android.app.AlarmManager
 import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import dev.coollauncher.system.WhileVisible
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDateTime
@@ -20,13 +21,27 @@ import java.util.Locale
 @Composable
 fun rememberNow(): LocalDateTime {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
-    LaunchedEffect(Unit) {
+    WhileVisible(Unit) {
         while (true) {
             now = LocalDateTime.now()
             delay(1000L - System.currentTimeMillis() % 1000L)
         }
     }
     return now
+}
+
+/** The hour alone, so whoever reads it isn't redrawn every second. */
+@Composable
+fun rememberHour(): Int {
+    var hour by remember { mutableIntStateOf(LocalDateTime.now().hour) }
+    WhileVisible(Unit) {
+        while (true) {
+            val now = LocalDateTime.now()
+            hour = now.hour
+            delay((60 - now.second) * 1000L)
+        }
+    }
+    return hour
 }
 
 /** The next alarm within a day, in the phone's own time format, or null. */

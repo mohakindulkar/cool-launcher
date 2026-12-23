@@ -65,7 +65,7 @@ class FxScreenshotTest {
     private fun reveal(p: Float, fromLeft: Boolean, name: String) = compose.shoot(name) {
         Box(Modifier.fillMaxSize()) {
             Fixtures.Home(music = MusicState.Idle, shift = if (fromLeft) p else -p)
-            NeonSwipeReveal(p, fromLeft, 1500f, if (fromLeft) "Google" else "Stage Z-Tune", Fixtures.nativeIcon("Z").asImageBitmap(), Icons.Rounded.RocketLaunch)
+            NeonSwipeReveal(p, fromLeft, 1500f, if (fromLeft) "Google" else "Stage Z-Tune", Fixtures.nativeIcon("Z").asImageBitmap(), Icons.Rounded.RocketLaunch, band = 1)
         }
     }
     @Test fun revealHalf() = reveal(0.55f, true, "side_half")

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -30,24 +29,23 @@ val LocalGlyphIcons = compositionLocalOf { false }
 /**
  * Turns any app icon into a single-colour glyph: the app's own themed icon when it has one,
  * otherwise its foreground, found by separating it from the icon's background colour.
- * Results are cached per icon.
+ * App icons go through here once, while loading; the edge bar's few are cached here.
  */
 object Glyphs {
-    private val cache = LruCache<Int, ImageBitmap>(400)
+    const val SIZE = 96
+    private val cache = LruCache<ImageBitmap, ImageBitmap>(24)
+    fun clear() = cache.evictAll()
 
     /** The least of the icon a real glyph can cover: a single thin letter. */
     private const val THIN = 0.012f
 
-    fun of(app: AppInfo): ImageBitmap = app.mono ?: of(app.icon, fullBleed = app.isAdaptive)
-
     fun of(icon: ImageBitmap, fullBleed: Boolean = false): ImageBitmap {
-        val key = System.identityHashCode(icon)
-        cache.get(key)?.let { return it }
-        return extract(icon, fullBleed).also { cache.put(key, it) }
+        cache.get(icon)?.let { return it }
+        return extract(icon, fullBleed).also { cache.put(icon, it) }
     }
 
-    private fun extract(icon: ImageBitmap, fullBleed: Boolean): ImageBitmap {
-        val n = 96
+    internal fun extract(icon: ImageBitmap, fullBleed: Boolean): ImageBitmap {
+        val n = SIZE
         val src = icon.asAndroidBitmap().let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
         // Full-bleed adaptive art: keep the middle, where the foreground lives.
         val cropped = if (fullBleed) {
@@ -100,7 +98,6 @@ object Glyphs {
 @Composable
 fun GlyphIcon(app: AppInfo, modifier: Modifier = Modifier, tint: Color? = null) {
     val c = LocalNeon.current
-    val glyph = remember(app.key, app.icon) { Glyphs.of(app) }
     val col = tint ?: c.accent
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
@@ -108,7 +105,7 @@ fun GlyphIcon(app: AppInfo, modifier: Modifier = Modifier, tint: Color? = null) 
             drawPath(hex, lerp(c.bg, col, 0.09f))
             drawPath(hex, col.copy(alpha = 0.55f), style = Stroke(1.2.dp.toPx()))
         }
-        Image(glyph, contentDescription = null, colorFilter = ColorFilter.tint(col), modifier = Modifier.fillMaxSize(0.52f))
+        Image(app.glyph, contentDescription = null, colorFilter = ColorFilter.tint(col), modifier = Modifier.fillMaxSize(0.52f))
     }
 }
 

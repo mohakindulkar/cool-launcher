@@ -31,6 +31,13 @@ class Prefs(context: Context) {
         // Settings of the retired Expressive look; nothing reads them any more.
         val old = listOf("look", "palette", "themed_icons", "clock_style_v2").filter(sp::contains)
         if (old.isNotEmpty()) sp.edit().apply { old.forEach(::remove) }.apply()
+
+        // Up to 0.7.0 there were three choosable swipes, each under its own key.
+        val oldSwipes = mapOf("swipe_left_pkg" to SwipeSlot.LeftTop, "swipe_left_bottom_pkg" to SwipeSlot.LeftBottom, "swipe_right_bottom_pkg" to SwipeSlot.RightBottom)
+        if (oldSwipes.keys.any(sp::contains)) sp.edit().apply {
+            putString("swipe_apps", oldSwipes.mapNotNull { (key, slot) -> sp.getString(key, null)?.let { "${slot.name}=$it" } }.joinToString("\n"))
+            oldSwipes.keys.forEach(::remove)
+        }.apply()
     }
 
     private inner class Pref<T>(initial: T, private val write: SharedPreferences.Editor.(T) -> Unit) {
@@ -144,22 +151,11 @@ class Prefs(context: Context) {
         groupOverride.set(groupOverride.state.value.mapValues { (_, g) -> if (g == from) to else g })
     }
 
-    /** Package opened by swiping left on the home screen; null = find "Z-Tune" by name. */
-    private val leftApp = Pref(sp.getString("swipe_left_pkg", null)) { putString("swipe_left_pkg", it) }
-    val swipeLeftPackage = leftApp.state
-    fun setSwipeLeftPackage(v: String?) = leftApp.set(v)
-
-    /**
-     * Sideways swipes that start on the lower half of the screen. null = do the same as a swipe
-     * on the upper half (Google feed for right, the swipe-left app for left).
-     */
-    private val leftBottom = Pref(sp.getString("swipe_left_bottom_pkg", null)) { putString("swipe_left_bottom_pkg", it) }
-    val swipeLeftBottomPackage = leftBottom.state
-    fun setSwipeLeftBottomPackage(v: String?) = leftBottom.set(v)
-
-    private val rightBottom = Pref(sp.getString("swipe_right_bottom_pkg", null)) { putString("swipe_right_bottom_pkg", it) }
-    val swipeRightBottomPackage = rightBottom.state
-    fun setSwipeRightBottomPackage(v: String?) = rightBottom.set(v)
+    private val swipes = mapPref("swipe_apps")
+    /** Package per [SwipeSlot] name. A missing slot falls back, see LauncherViewModel.swipeApps. */
+    val swipePackages = swipes.state
+    fun setSwipePackage(slot: SwipeSlot, pkg: String?) =
+        swipes.set(if (pkg == null) swipes.state.value - slot.name else swipes.state.value + (slot.name to pkg))
 
     private val edge = boolPref("edge_bar_enabled", true)
     val edgeBarEnabled = edge.state

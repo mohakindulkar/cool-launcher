@@ -44,6 +44,7 @@ import kotlin.math.roundToInt
  *  - At the trigger point the whole sign switches on. Let go and you're there.
  *  - Then a roller shutter runs across the screen from that side, and the app opens behind it.
  *
+ * [band] is which third of the screen the swipe started in, 0 to 2.
  * [progress] is 0 at rest, 1 at the trigger, up to about 1.6 while launching.
  */
 @Composable
@@ -54,6 +55,7 @@ fun BoxScope.NeonSwipeReveal(
     label: String,
     icon: ImageBitmap?,
     fallbackIcon: ImageVector,
+    band: Int = -1,
 ) {
     val p = abs(progress)
     if (p < 0.02f) return
@@ -75,6 +77,16 @@ fun BoxScope.NeonSwipeReveal(
         val spill = w * 0.75f * q
         val origin = Offset(if (fromLeft) 0f else w, anchorY)
         drawCircle(Brush.radialGradient(listOf(c.accent.copy(alpha = (0.16f + 0.22f * on) * c.bloom), Color.Transparent), origin, spill.coerceAtLeast(1f)), spill, origin)
+
+        // Three marks on the wall, one per band, so you can see which third you're in.
+        if (band >= 0) {
+            val third = size.height / 3
+            val gap = 5.dp.toPx()
+            for (i in 0..2) {
+                val tw = (if (i == band) 5.dp else 2.dp).toPx() * q
+                drawRect(if (i == band) c.accent else c.dim.copy(alpha = 0.55f * q), Offset(if (fromLeft) 0f else w - tw, third * i + gap), Size(tw, third - gap * 2))
+            }
+        }
 
         // The sign.
         val pad = 14.dp.toPx()

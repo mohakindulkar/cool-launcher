@@ -22,7 +22,10 @@ import android.provider.Telephony
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
+import dev.coollauncher.ui.neon.Glyphs
 import java.util.concurrent.ConcurrentHashMap
 
 data class AppInfo(
@@ -30,13 +33,10 @@ data class AppInfo(
     val label: String,
     val component: ComponentName,
     val user: UserHandle,
-    /** Full-bleed artwork when [isAdaptive], otherwise the legacy icon as drawn by the app. */
-    val icon: ImageBitmap,
-    val isAdaptive: Boolean,
-    /** The app's themed (monochrome) glyph, when it provides one. */
-    val mono: ImageBitmap?,
     /** The icon exactly as the app ships it, in the system's icon shape. */
-    val native: ImageBitmap = icon,
+    val native: ImageBitmap,
+    /** The icon as a one-colour sign, made while loading so scrolling never waits for it. */
+    val glyph: ImageBitmap,
     /** Group picked automatically; the user can override it. */
     val autoGroup: String = AppGroups.OTHER,
 ) {
@@ -49,14 +49,13 @@ class AppRepository(private val context: Context) {
     private val cache = ConcurrentHashMap<String, AppInfo>()
 
     suspend fun loadAll(): List<AppInfo> = withContext(Dispatchers.Default) {
-        val result = ArrayList<AppInfo>()
-        for (user in launcherApps.profiles) {
-            for (info in launcherApps.getActivityList(null, user)) {
-                if (info.componentName.packageName == context.packageName) continue
-                val key = keyOf(info.componentName, user)
-                result += cache.getOrPut(key) { toAppInfo(info, key) }
-            }
+        val found = launcherApps.profiles.flatMap { user ->
+            launcherApps.getActivityList(null, user).filter { it.componentName.packageName != context.packageName }.map { keyOf(it.componentName, user) to it }
         }
+        // Drawing icons is most of the work; three at a time leaves cores for the UI.
+        val result = found.chunked((found.size / 3 + 1)).map { part ->
+            async { part.map { (key, info) -> cache.getOrPut(key) { toAppInfo(info, key) } } }
+        }.awaitAll().flatten()
         val live = result.mapTo(HashSet()) { it.key }
         cache.keys.retainAll(live)
         result.sortedBy { it.label.lowercase() }
@@ -126,18 +125,19 @@ class AppRepository(private val context: Context) {
     private fun toAppInfo(info: LauncherActivityInfo, key: String): AppInfo {
         val drawable = info.getIcon(0)
         val adaptive = drawable as? AdaptiveIconDrawable
-        val icon = if (adaptive != null) renderAdaptive(adaptive) else renderPlain(drawable)
-        val mono = adaptive?.monochrome?.let { renderLayer(it) }
+        val native = renderPlain(drawable).asImageBitmap()
+        // The app's own themed glyph if it has one, else one cut from its artwork. The full-size
+        // artwork is only needed for that, so it isn't kept.
+        val glyph = adaptive?.monochrome?.let { renderLayer(it, Glyphs.SIZE).asImageBitmap() }
+            ?: Glyphs.extract(if (adaptive != null) renderAdaptive(adaptive).asImageBitmap() else native, fullBleed = adaptive != null)
         val label = info.label?.toString()?.trim().orEmpty().ifEmpty { info.componentName.packageName }
         return AppInfo(
             key = key,
             label = label,
             component = info.componentName,
             user = info.user,
-            icon = icon.asImageBitmap(),
-            isAdaptive = adaptive != null,
-            mono = mono?.asImageBitmap(),
-            native = if (adaptive != null) renderPlain(drawable).asImageBitmap() else icon.asImageBitmap(),
+            native = native,
+            glyph = glyph,
             autoGroup = AppGroups.classify(info.componentName.packageName, label, info.applicationInfo.category),
         )
     }
@@ -146,20 +146,20 @@ class AppRepository(private val context: Context) {
     private fun renderAdaptive(d: AdaptiveIconDrawable): Bitmap {
         val bmp = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        listOfNotNull(d.background, d.foreground).forEach { layer -> drawBleed(layer, canvas) }
+        listOfNotNull(d.background, d.foreground).forEach { layer -> drawBleed(layer, canvas, ICON_PX) }
         return bmp
     }
 
-    private fun renderLayer(layer: Drawable): Bitmap {
-        val bmp = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
-        drawBleed(layer, Canvas(bmp))
+    private fun renderLayer(layer: Drawable, px: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        drawBleed(layer, Canvas(bmp), px)
         return bmp
     }
 
-    private fun drawBleed(layer: Drawable, canvas: Canvas) {
-        val inset = ICON_PX / 4
+    private fun drawBleed(layer: Drawable, canvas: Canvas, px: Int) {
+        val inset = px / 4
         val l = layer.mutate()
-        l.setBounds(-inset, -inset, ICON_PX + inset, ICON_PX + inset)
+        l.setBounds(-inset, -inset, px + inset, px + inset)
         l.draw(canvas)
     }
 

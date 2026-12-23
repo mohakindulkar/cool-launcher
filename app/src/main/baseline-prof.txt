@@ -1,0 +1,4 @@
+# Compile the launcher ahead of time: home, the drawer and the edge bar should be smooth from
+# the first frame, and shouldn't spend a game's CPU time being compiled in the background.
+HSPLdev/coollauncher/**;->**(**)**
+Ldev/coollauncher/**;

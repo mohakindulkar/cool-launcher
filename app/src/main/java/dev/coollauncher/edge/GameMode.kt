@@ -24,8 +24,8 @@ object GameMode {
 
     internal fun set(on: Boolean, pkg: String?) {
         game = if (on) pkg else null
-        if (on) dev.coollauncher.ui.neon.City.release()
-        _active.value = on
+        _active.value = on // first, so nothing being painted right now is kept
+        if (on) { dev.coollauncher.ui.neon.City.release(); dev.coollauncher.ui.neon.Glyphs.clear() }
     }
 
     /** Call of Duty Mobile's package names in different regions, in case one isn't tagged as a game. */

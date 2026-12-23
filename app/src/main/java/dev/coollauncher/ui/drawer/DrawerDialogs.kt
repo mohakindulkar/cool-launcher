@@ -160,9 +160,12 @@ fun RenameGroupDialog(name: String, onRename: (String) -> Unit, onDismiss: () ->
     )
 }
 
-/** Choose which app the left swipe on the home screen opens. */
+/** Choose which app a sideways swipe on the home screen opens. [reset] names the way back to the default. */
 @Composable
-fun AppPickerDialog(title: String, apps: List<AppInfo>, onPick: (AppInfo) -> Unit, onDismiss: () -> Unit) {
+fun AppPickerDialog(
+    title: String, apps: List<AppInfo>, onPick: (AppInfo) -> Unit, onDismiss: () -> Unit,
+    reset: String? = null, onReset: () -> Unit = {},
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -179,5 +182,6 @@ fun AppPickerDialog(title: String, apps: List<AppInfo>, onPick: (AppInfo) -> Uni
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = reset?.let { { TextButton(onClick = { onReset(); onDismiss() }) { Text(it) } } },
     )
 }

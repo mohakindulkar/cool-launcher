@@ -27,7 +27,6 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.coollauncher.media.AudioBars
 import dev.coollauncher.media.NowPlaying
+import dev.coollauncher.system.WhileVisible
 import dev.coollauncher.ui.gestures.LocalLedger
 import dev.coollauncher.ui.gestures.claimsHorizontalSwipes
 import dev.coollauncher.ui.music.BarVisualizer
@@ -78,11 +78,11 @@ class MusicCallbacks(
  * nothing playing it shrinks to one line.
  */
 @Composable
-fun MusicStrip(state: MusicState, bars: AudioBars, cb: MusicCallbacks, replay: Any?) {
+fun MusicStrip(state: MusicState, bars: AudioBars, cb: MusicCallbacks, replay: Any?, shown: Boolean = true) {
     val c = LocalNeon.current
     Column(Modifier.fillMaxWidth().chassis(c).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)) {
         when (state) {
-            is MusicState.Playing -> Player(state.now, bars, cb, replay)
+            is MusicState.Playing -> Player(state.now, bars, cb, replay, shown)
             MusicState.Idle -> QuietRow("Dead air", "Nothing playing", "Open music", cb.onOpenMusicApp)
             MusicState.NoAccess -> QuietRow("Radio's locked", "Allow notification access to control music here", "Allow", cb.onGrantAccess)
         }
@@ -105,10 +105,10 @@ private fun QuietRow(title: String, text: String, action: String, onAction: () -
 }
 
 @Composable
-private fun Player(now: NowPlaying, bars: AudioBars, cb: MusicCallbacks, replay: Any?) {
+private fun Player(now: NowPlaying, bars: AudioBars, cb: MusicCallbacks, replay: Any?, shown: Boolean) {
     val c = LocalNeon.current
     BarVisualizer(
-        source = bars, isPlaying = now.isPlaying, low = c.signal, high = c.accent, peak = c.alert,
+        source = bars, isPlaying = now.isPlaying && shown, low = c.signal, high = c.accent, peak = c.alert,
         off = Color.Transparent, segments = 9, modifier = Modifier.fillMaxWidth().height(54.dp),
     )
     Spacer(Modifier.height(2.dp))
@@ -156,7 +156,7 @@ private fun Seek(now: NowPlaying, onSeek: (Long) -> Unit) {
     val c = LocalNeon.current
     // Four updates a second is plenty for a line this long; a drag redraws on its own.
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(now.isPlaying) { while (now.isPlaying) { delay(250); tick++ } }
+    WhileVisible(now.isPlaying) { while (now.isPlaying) { delay(250); tick++ } }
     var drag by remember { mutableStateOf<Float?>(null) }
     val live = tick.let { (now.positionNow().toFloat() / now.durationMs).coerceIn(0f, 1f) }
     val f = drag ?: live
