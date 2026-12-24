@@ -13,6 +13,11 @@ removed in 0.7.
   notices and opens the app anyway. The edge bar's log in Settings says when that happened.
 - The phone's Settings app shows up in the switcher too.
 
+## 0.7.10
+
+- **Clearing RAM also stops the phone's own launcher** (`com.android.launcher3`), which stays loaded
+  behind Cool Launcher. Needs Shizuku, and Cool Launcher as your default home app.
+
 ## 0.7.9
 
 - **Far less buzzing.** One soft tick when a back or side swipe is far enough to count, and when you

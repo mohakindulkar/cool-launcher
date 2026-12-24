@@ -15,6 +15,8 @@ your home screen is run by your phone, and everything in it wants something from
 - The app switcher shows what's open right now, including apps you just used, and is empty after clearing RAM.
 - One slide is enough: if Android ignores a switch, the launcher notices and opens the app anyway.
 
+Everything before it is in the [changelog](CHANGELOG.md).
+
 ## Install
 
 1. Install [`dist/CoolLauncher.apk`](dist/CoolLauncher.apk).
