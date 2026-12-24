@@ -34,6 +34,7 @@ object Glyphs {
     /** The least of the icon a real glyph can cover: a single thin letter. */
     private const val THIN = 0.012f
 
+    /** Uses [src] up: a full app list makes over a hundred of these at startup, too many to leave for the garbage collector. */
     fun extract(src: Bitmap, fullBleed: Boolean): ImageBitmap {
         val n = SIZE
         // Full-bleed adaptive art: keep the middle, where the foreground lives.
@@ -43,6 +44,7 @@ object Glyphs {
         } else src
         val bmp = Bitmap.createScaledBitmap(cropped, n, n, true)
         val px = IntArray(n * n).also { bmp.getPixels(it, 0, n, 0, 0, n, n) }
+        for (b in listOf(src, cropped, bmp)) b.recycle()
 
         // Background: the most common colour on a ring just inside the icon's edge.
         val counts = HashMap<Int, Int>()
@@ -70,7 +72,8 @@ object Glyphs {
             if (m.count { it } / (n * n).toFloat() < THIN) m = mask { true }
         }
         val out = IntArray(n * n) { if (m[it]) -0x1 else 0 }
-        return Bitmap.createBitmap(out, n, n, Bitmap.Config.ARGB_8888).extractAlpha().asImageBitmap()
+        val sign = Bitmap.createBitmap(out, n, n, Bitmap.Config.ARGB_8888)
+        return sign.extractAlpha().asImageBitmap().also { sign.recycle() }
     }
 
     private fun quant(p: Int) = ((p shr 16 and 0xFF) / 24) * 10000 + ((p shr 8 and 0xFF) / 24) * 100 + (p and 0xFF) / 24

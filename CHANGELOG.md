@@ -3,6 +3,13 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.9
+
+- **Far less buzzing.** One soft tick when a back or side swipe is far enough to count, and when you
+  hold an app. Sliding through the app switcher or the drawer's jump strip, clearing RAM and Do Not
+  Disturb no longer vibrate, and nothing buzzes twice.
+- **Vibration off** is one switch: Ripperdoc, Screen.
+
 ## 0.7.8
 
 Same launcher, every feature and effect kept, much lighter to carry.

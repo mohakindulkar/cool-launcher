@@ -1,11 +1,10 @@
 {
-  "versionCode": 41,
-  "versionName": "0.7.9",
-  "sizeBytes": 2944540,
-  "notes": "Far less vibration",
+  "versionCode": 42,
+  "versionName": "0.7.10",
+  "sizeBytes": 2944536,
+  "notes": "Clearing RAM also stops the phone's own launcher",
   "changes": [
-    "One soft tick per swipe or hold, instead of a buzz for everything",
-    "No buzzing while you slide through apps or groups",
-    "Vibration can be turned off in Ripperdoc, Screen"
+    "Tap the RAM bar: com.android.launcher3 is force-stopped too (needs Shizuku and Cool Launcher as home)",
+    "Less memory churn while the launcher starts"
   ]
 }

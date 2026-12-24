@@ -19,9 +19,10 @@ data class PurgeResult(val freedBytes: Long, val stopped: Int, val viaShizuku: B
  * With Shizuku it does what "Clear all" in Recents plus a force stop would do: every app in
  * Recents is removed from Recents and force-stopped, the apps on your "always clear" list are
  * force-stopped too, and then the system drops every other cached process (`am kill-all`).
+ * The phone's own launcher is force-stopped as well while Cool Launcher is the default home.
  * Without Shizuku, Android only lets an app stop other apps' cached background processes.
  *
- * Never touched: Cool Launcher, your home app, Shizuku, the keyboard, the music app that's
+ * Never touched: Cool Launcher, the home app in use, Shizuku, the keyboard, the music app that's
  * playing, apps with an accessibility service on, persistent system apps, and anything on your
  * "never clear" list.
  */
@@ -68,6 +69,7 @@ object RamCleaner {
                 if (ShizukuTasks.shell("am force-stop $pkg") != null) stopped++
             }
             ShizukuTasks.shell("am kill-all")
+            idleStockHome(SystemActions.isDefaultHome(context), neverClear)?.let { ShizukuTasks.shell("am force-stop $it") }
         } else {
             val targets = pm.getInstalledApplications(0)
                 .filter { it.packageName !in keep && it.flags and ApplicationInfo.FLAG_PERSISTENT == 0 }
@@ -78,6 +80,13 @@ object RamCleaner {
         delay(1200) // let the system reclaim the memory before measuring
         PurgeResult((avail() - before).coerceAtLeast(0L), stopped, shizuku)
     }
+
+    /** The phone's own launcher stays loaded with nothing to do once Cool Launcher is home. Null while it could still be in use. */
+    internal fun idleStockHome(coolIsHome: Boolean, neverClear: Set<String>): String? =
+        STOCK_HOME.takeIf { coolIsHome && it !in neverClear }
+
+    /** vivo's launcher, and plain Android's. */
+    private const val STOCK_HOME = "com.android.launcher3"
 
     private fun homePackages(context: Context): Set<String> =
         context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)

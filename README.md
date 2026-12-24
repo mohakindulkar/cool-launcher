@@ -10,12 +10,10 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_groups.webp" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
-## What's new in 0.7.9
+## What's new in 0.7.10
 
-- **Far less buzzing.** One soft tick when a back or side swipe is far enough to count, and when you
-  hold an app. Sliding through the app switcher or the drawer's jump strip, clearing RAM and Do Not
-  Disturb no longer vibrate, and nothing buzzes twice.
-- **Vibration off** is one switch: Ripperdoc, Screen.
+- **Clearing RAM also stops the phone's own launcher** (`com.android.launcher3`), which stays loaded
+  behind Cool Launcher. Needs Shizuku, and Cool Launcher as your default home app.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 

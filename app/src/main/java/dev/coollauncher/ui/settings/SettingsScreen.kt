@@ -273,7 +273,7 @@ private fun AppsTab(prefs: Prefs, state: SettingsState, actions: SettingsActions
     Label("Clearing RAM")
     Item(
         "Which apps to stop",
-        "Tap the RAM bar on home to stop background apps. Never stopped: ${prefs.purgeKeep.now().size}. Always stopped: ${prefs.purgeForce.now().size}. Cool Launcher is never stopped.",
+        "Tap the RAM bar on home to stop background apps. Never stopped: ${prefs.purgeKeep.now().size}. Always stopped: ${prefs.purgeForce.now().size}. Cool Launcher is never stopped. The phone's own launcher is, through Shizuku, while Cool Launcher is your home app.",
     ) { Act("Edit", onClick = { actions.open(Sheet.PurgeRules) }) }
 }
 
@@ -366,7 +366,7 @@ private fun ScreenTab(prefs: Prefs, actions: SettingsActions) {
             "The power button can't play it, because Android turns the screen off before any app hears about it.",
         prefs.doubleTapSleep,
     )
-    Toggle("Vibration", "One soft tick when a back or side swipe is far enough to count, and when you hold an app. Nothing else buzzes.", prefs.vibration)
+    Toggle("Vibration", "One soft tick when a back or side swipe is far enough to count, and when you hold something. Nothing else buzzes.", prefs.vibration)
 
     Label("Combat mode (games)")
     Toggle(

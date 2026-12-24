@@ -1,5 +1,6 @@
 package dev.coollauncher
 
+import dev.coollauncher.system.RamCleaner
 import android.app.Notification
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -176,5 +177,11 @@ class LauncherLogicTest {
         assertEquals(false, counts(category = "transport"))
         assertEquals(false, counts(clearable = false))
         assertEquals(false, counts(badge = false))
+    }
+
+    @Test fun clearingRamStopsThePhonesLauncherOnlyWhenItIsNotInUse() {
+        assertEquals("com.android.launcher3", RamCleaner.idleStockHome(coolIsHome = true, neverClear = emptySet()))
+        assertEquals(null, RamCleaner.idleStockHome(coolIsHome = false, neverClear = emptySet()))
+        assertEquals(null, RamCleaner.idleStockHome(coolIsHome = true, neverClear = setOf("com.android.launcher3")))
     }
 }
