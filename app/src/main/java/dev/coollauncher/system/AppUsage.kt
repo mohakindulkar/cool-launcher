@@ -5,6 +5,7 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.provider.Settings
+import dev.coollauncher.edge.ShizukuTasks
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -55,7 +56,7 @@ object AppUsage {
         val used = runCatching { usm.queryAndAggregateUsageStats(now - 365 * DAY, now) }.getOrNull().orEmpty()
         // No record of anything means no access, not an unused phone.
         if (used.isEmpty()) return emptyMap()
-        val keep = setOf(context.packageName, dev.coollauncher.edge.ShizukuTasks.SHIZUKU_PACKAGE) +
+        val keep = setOf(context.packageName, ShizukuTasks.SHIZUKU_PACKAGE) +
             setOfNotNull(Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/'))
         return packages.toSet().mapNotNull { pkg ->
             val info = runCatching { context.packageManager.getPackageInfo(pkg, 0) }.getOrNull() ?: return@mapNotNull null

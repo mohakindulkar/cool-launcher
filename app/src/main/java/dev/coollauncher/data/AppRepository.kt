@@ -6,11 +6,14 @@ import android.content.Intent
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -21,22 +24,22 @@ import android.provider.MediaStore
 import android.provider.Telephony
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import dev.coollauncher.ui.neon.Glyphs
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
-import dev.coollauncher.ui.neon.Glyphs
-import java.util.concurrent.ConcurrentHashMap
 
 data class AppInfo(
     val key: String,
     val label: String,
     val component: ComponentName,
     val user: UserHandle,
-    /** The icon exactly as the app ships it, in the system's icon shape. */
-    val native: ImageBitmap,
-    /** The icon as a one-colour sign, made while loading so scrolling never waits for it. */
-    val glyph: ImageBitmap,
+    /** The icon as the app ships it, in the system's icon shape. Only made while icons are shown that way. */
+    val native: ImageBitmap?,
+    /** The icon as a one-colour sign. Only made while hex signs are on. */
+    val glyph: ImageBitmap?,
     /** Group picked automatically; the user can override it. */
     val autoGroup: String = AppGroups.OTHER,
 ) {
@@ -44,20 +47,24 @@ data class AppInfo(
 }
 
 /** One of an app's own shortcuts, like "New chat". */
-class AppShortcut(val label: String, val icon: ImageBitmap?, internal val info: android.content.pm.ShortcutInfo? = null)
+class AppShortcut(val label: String, val icon: ImageBitmap?, internal val info: ShortcutInfo? = null)
 
 class AppRepository(private val context: Context) {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val userManager = context.getSystemService(UserManager::class.java)
     private val cache = ConcurrentHashMap<String, AppInfo>()
 
-    suspend fun loadAll(): List<AppInfo> = withContext(Dispatchers.Default) {
+    /**
+     * Every app, with its icon drawn one way: as hex [signs], or as the app ships it. They're drawn
+     * here so scrolling never waits for one, and only one way, because 120 apps in both take 18 MB.
+     */
+    suspend fun loadAll(signs: Boolean): List<AppInfo> = withContext(Dispatchers.Default) {
         val found = launcherApps.profiles.flatMap { user ->
             launcherApps.getActivityList(null, user).filter { it.componentName.packageName != context.packageName }.map { keyOf(it.componentName, user) to it }
         }
         // Drawing icons is most of the work; three at a time leaves cores for the UI.
         val result = found.chunked((found.size / 3 + 1)).map { part ->
-            async { part.map { (key, info) -> cache.getOrPut(key) { toAppInfo(info, key) } } }
+            async { part.map { (key, info) -> cache[key]?.takeIf { (it.glyph != null) == signs } ?: toAppInfo(info, key, signs).also { cache[key] = it } } }
         }.awaitAll().flatten()
         val live = result.mapTo(HashSet()) { it.key }
         cache.keys.retainAll(live)
@@ -82,7 +89,7 @@ class AppRepository(private val context: Context) {
 
     fun unregister(cb: LauncherApps.Callback) = launcherApps.unregisterCallback(cb)
 
-    fun launch(app: AppInfo, bounds: android.graphics.Rect?, options: android.os.Bundle?) {
+    fun launch(app: AppInfo, bounds: Rect?, options: Bundle?) {
         runCatching { launcherApps.startMainActivity(app.component, app.user, bounds, options) }
     }
 
@@ -146,56 +153,44 @@ class AppRepository(private val context: Context) {
     private fun keyOf(component: ComponentName, user: UserHandle): String =
         "${component.packageName}/${component.className}#${userManager.getSerialNumberForUser(user)}"
 
-    private fun toAppInfo(info: LauncherActivityInfo, key: String): AppInfo {
+    /** One app's own icon, for the few places that show it even while hex signs are on. */
+    suspend fun ownIcon(app: AppInfo): ImageBitmap? = app.native ?: withContext(Dispatchers.Default) {
+        runCatching { launcherApps.resolveActivity(Intent().setComponent(app.component), app.user)?.getIcon(0)?.let { renderPlain(it).asImageBitmap() } }.getOrNull()
+    }
+
+    private fun toAppInfo(info: LauncherActivityInfo, key: String, signs: Boolean): AppInfo {
         val drawable = info.getIcon(0)
-        val adaptive = drawable as? AdaptiveIconDrawable
-        val native = renderPlain(drawable).asImageBitmap()
-        // The app's own themed glyph if it has one, else one cut from its artwork. The full-size
-        // artwork is only needed for that, so it isn't kept.
-        val glyph = adaptive?.monochrome?.let { renderLayer(it, Glyphs.SIZE).asImageBitmap() }
-            ?: Glyphs.extract(if (adaptive != null) renderAdaptive(adaptive).asImageBitmap() else native, fullBleed = adaptive != null)
         val label = info.label?.toString()?.trim().orEmpty().ifEmpty { info.componentName.packageName }
         return AppInfo(
             key = key,
             label = label,
             component = info.componentName,
             user = info.user,
-            native = native,
-            glyph = glyph,
+            native = if (signs) null else renderPlain(drawable).asImageBitmap(),
+            glyph = if (signs) glyph(drawable) else null,
             autoGroup = AppGroups.classify(info.componentName.packageName, label, info.applicationInfo.category),
         )
     }
 
-    /** Adaptive layers are 108dp with a 72dp visible area: draw so the visible area fills the bitmap. */
-    private fun renderAdaptive(d: AdaptiveIconDrawable): Bitmap {
-        val bmp = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        listOfNotNull(d.background, d.foreground).forEach { layer -> drawBleed(layer, canvas, ICON_PX) }
-        return bmp
-    }
-
-    private fun renderLayer(layer: Drawable, px: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
-        drawBleed(layer, Canvas(bmp), px)
-        return bmp
-    }
-
-    private fun drawBleed(layer: Drawable, canvas: Canvas, px: Int) {
-        val inset = px / 4
-        val l = layer.mutate()
-        l.setBounds(-inset, -inset, px + inset, px + inset)
-        l.draw(canvas)
-    }
-
-    private fun renderPlain(d: Drawable, px: Int = ICON_PX): Bitmap {
-        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
-        val l = d.mutate()
-        l.setBounds(0, 0, px, px)
-        l.draw(Canvas(bmp))
-        return bmp
-    }
-
     companion object {
         private const val ICON_PX = 168
+
+        /** The app's own themed glyph if it has one, else one cut from its artwork. Alpha only: a quarter of the memory. */
+        fun glyph(icon: Drawable): ImageBitmap {
+            val adaptive = icon as? AdaptiveIconDrawable ?: return Glyphs.extract(renderPlain(icon), fullBleed = false)
+            val own = adaptive.monochrome
+            if (own != null) return render(Glyphs.SIZE, Bitmap.Config.ALPHA_8) { bleed(own, it, Glyphs.SIZE) }.asImageBitmap()
+            val art = render(ICON_PX) { g -> listOfNotNull(adaptive.background, adaptive.foreground).forEach { bleed(it, g, ICON_PX) } }
+            return Glyphs.extract(art, fullBleed = true)
+        }
+
+        private fun render(px: Int, config: Bitmap.Config = Bitmap.Config.ARGB_8888, draw: (Canvas) -> Unit): Bitmap =
+            Bitmap.createBitmap(px, px, config).also { draw(Canvas(it)) }
+
+        private fun renderPlain(icon: Drawable, px: Int = ICON_PX): Bitmap = render(px) { icon.mutate().apply { setBounds(0, 0, px, px) }.draw(it) }
+
+        /** Adaptive layers are 108dp with a 72dp visible area: draw so the visible area fills the bitmap. */
+        private fun bleed(layer: Drawable, canvas: Canvas, px: Int) =
+            layer.mutate().apply { setBounds(-px / 4, -px / 4, px + px / 4, px + px / 4) }.draw(canvas)
     }
 }

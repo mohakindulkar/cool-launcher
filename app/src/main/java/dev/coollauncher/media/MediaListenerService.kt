@@ -1,6 +1,9 @@
 package dev.coollauncher.media
 
 import android.app.Notification
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
 import android.os.UserHandle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -39,8 +42,8 @@ object Waiting {
 
 /** Lets the launcher see active media sessions, and which apps are [Waiting]. */
 class MediaListenerService : NotificationListenerService() {
-    private val worker = android.os.HandlerThread("waiting", android.os.Process.THREAD_PRIORITY_BACKGROUND)
-    private var hand: android.os.Handler? = null
+    private val worker = HandlerThread("waiting", Process.THREAD_PRIORITY_BACKGROUND)
+    private var hand: Handler? = null
     private val read = Runnable {
         val found = runCatching {
             val order = currentRanking
@@ -57,7 +60,7 @@ class MediaListenerService : NotificationListenerService() {
     fun look() { hand?.run { removeCallbacks(read); postDelayed(read, 250) } }
 
     override fun onListenerConnected() {
-        if (hand == null) { worker.start(); hand = android.os.Handler(worker.looper) }
+        if (hand == null) { worker.start(); hand = Handler(worker.looper) }
         Waiting.service = this
         Waiting.changed()
     }

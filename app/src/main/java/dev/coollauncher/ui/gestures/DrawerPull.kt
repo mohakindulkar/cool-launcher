@@ -31,7 +31,7 @@ interface DrawerPullHandler {
  * inside the drawer is open. Whatever happens after that (release, cancel, a second finger),
  * [DrawerPullHandler.onRelease] is called exactly once, so the drawer can't be left half-open.
  */
-fun Modifier.drawerPull(enabled: State<Boolean>, state: DrawerPullState, handler: State<DrawerPullHandler>): Modifier =
+fun Modifier.drawerPull(enabled: State<Boolean>, state: DrawerPullState, handler: DrawerPullHandler): Modifier =
     pointerInput(Unit) {
         val slop = viewConfiguration.touchSlop
         awaitEachGesture {
@@ -49,7 +49,7 @@ fun Modifier.drawerPull(enabled: State<Boolean>, state: DrawerPullState, handler
                     val total = change.position - down.position
                     if (!change.pressed) {
                         if (pulling) {
-                            handler.value.onRelease(tracker.calculateVelocity().y)
+                            handler.onRelease(tracker.calculateVelocity().y)
                             released = true
                             change.consume()
                         }
@@ -61,12 +61,12 @@ fun Modifier.drawerPull(enabled: State<Boolean>, state: DrawerPullState, handler
                         pulling = true
                     }
                     if (pulling) {
-                        handler.value.onPull((total.y - slop).coerceAtLeast(0f))
+                        handler.onPull((total.y - slop).coerceAtLeast(0f))
                         change.consume()
                     }
                 }
             } finally {
-                if (pulling && !released) handler.value.onRelease(0f)
+                if (pulling && !released) handler.onRelease(0f)
             }
         }
     }

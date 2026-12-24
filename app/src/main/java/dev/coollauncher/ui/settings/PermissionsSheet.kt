@@ -45,18 +45,12 @@ class PermissionItem(
     val action: () -> Unit,
 )
 
-class PermissionCallbacks(
-    val onSetDefaultHome: () -> Unit,
-    val onRequestMic: () -> Unit,
-    val onShizuku: () -> Unit,
-)
-
 /** Everything the launcher can use, checked live. */
-fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuState, cb: PermissionCallbacks): List<PermissionItem> = listOf(
+fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuState, actions: SettingsActions): List<PermissionItem> = listOf(
     PermissionItem(
         "Default home app",
         "So the home button and home gesture open Cool Launcher.",
-        Need.Required, isDefaultHome, cb.onSetDefaultHome,
+        Need.Required, isDefaultHome, actions::makeDefault,
     ),
     PermissionItem(
         "Edge bar overlay",
@@ -74,11 +68,6 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
         Need.Recommended, Permissions.hasUsageAccess(context),
     ) { Permissions.openUsageAccess(context) },
     PermissionItem(
-        "Modify system settings",
-        "Special app access. Reserved for system tweaks from the switcher; nothing uses it yet.",
-        Need.Optional, Permissions.canWriteSettings(context),
-    ) { Permissions.openWriteSettings(context) },
-    PermissionItem(
         "Shizuku",
         (context.getSharedPreferences("launcher", 0).let { sp ->
             sp.getString("input_error", null)?.let { "Connected, but the last Back/Home press failed: $it" }
@@ -92,14 +81,13 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
                     )
                 }
         }),
-        
-        Need.Recommended, shizuku == ShizukuState.Ready, cb.onShizuku,
+        Need.Recommended, shizuku == ShizukuState.Ready, actions::connectShizuku,
     ),
     PermissionItem(
         "Microphone",
         "Lets the music bars react to the phone's sound. Nothing is recorded.",
         Need.Optional, context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
-        cb.onRequestMic,
+        actions::askMic,
     ),
     PermissionItem(
         "Install updates",
@@ -109,11 +97,11 @@ fun permissionItems(context: Context, isDefaultHome: Boolean, shizuku: ShizukuSt
 )
 
 @Composable
-fun PermissionsSheet(isDefaultHome: Boolean, shizuku: ShizukuState, cb: PermissionCallbacks, onDismiss: () -> Unit) {
+fun PermissionsSheet(isDefaultHome: Boolean, shizuku: ShizukuState, actions: SettingsActions, onDismiss: () -> Unit) {
     val context = LocalContext.current
     // Re-check every time we come back from a settings screen.
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val items = remember(lifecycle, isDefaultHome, shizuku) { permissionItems(context, isDefaultHome, shizuku, cb) }
+    val items = remember(lifecycle, isDefaultHome, shizuku) { permissionItems(context, isDefaultHome, shizuku, actions) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
             Text("Permissions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))

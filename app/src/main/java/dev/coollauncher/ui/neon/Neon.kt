@@ -1,11 +1,10 @@
 package dev.coollauncher.ui.neon
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CutCornerShape
@@ -26,32 +25,38 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.coollauncher.R
 import dev.coollauncher.data.Accent
-import kotlinx.coroutines.delay
 import kotlin.random.Random
+import kotlinx.coroutines.delay
 
 /*
  * The look: a city at street level. Ink-dark ground, lit signs, plates cut at 45 degrees.
@@ -200,19 +205,6 @@ fun NeonTheme(accent: Accent, mode: NeonMode = NeonMode.Nominal, content: @Compo
 /** A panel cut on two opposite corners: top-start and bottom-end. */
 fun chamfer(cut: Dp) = CutCornerShape(topStart = cut, bottomEnd = cut)
 
-/** Diagonal warning stripes, for the critical state only. */
-fun Modifier.hazard(color: Color, step: Dp = 9.dp): Modifier = drawWithCache {
-    val w = step.toPx()
-    val path = Path().apply {
-        var x = -size.height
-        while (x < size.width) {
-            moveTo(x, size.height); lineTo(x + size.height, 0f); lineTo(x + size.height + w / 2, 0f); lineTo(x + w / 2, size.height); close()
-            x += w
-        }
-    }
-    onDrawBehind { clipRect { drawPath(path, color) } }
-}
-
 /**
  * The colours of the street's signs. Each drawer group owns one, so you find it by colour
  * before you read it. The critical and late-night palettes pull them toward their own hue.
@@ -260,11 +252,11 @@ fun Modifier.chassis(c: NeonColors, cut: Dp = 16.dp): Modifier = drawWithCache {
     // Fixed wear: short scuffs, denser toward the bottom edge where hands go.
     val scuffs = List(26) { val x = r.nextFloat() * w; val y = h * (1f - r.nextFloat() * r.nextFloat()); val l = (4 + r.nextInt(22)) * u; floatArrayOf(x, y, x + l, y - l * (0.15f + r.nextFloat() * 0.4f), 0.04f + r.nextFloat() * 0.10f) }
     onDrawBehind {
-        drawPath(plate, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(lerp(c.panel, c.bg, 0.15f).copy(alpha = 0.90f), c.bg.copy(alpha = 0.94f))))
+        drawPath(plate, Brush.verticalGradient(listOf(lerp(c.panel, c.bg, 0.15f).copy(alpha = 0.90f), c.bg.copy(alpha = 0.94f))))
         clipPath(plate) {
             for (s in scuffs) drawLine(c.text.copy(alpha = s[4]), Offset(s[0], s[1]), Offset(s[2], s[3]), 0.8f * u)
         }
-        drawPath(plate, c.line, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2f * u))
+        drawPath(plate, c.line, style = Stroke(1.2f * u))
         val b = 20 * u
         val t = 2.5f * u
         drawLine(c.accent, Offset(w - b, t / 2), Offset(w, t / 2), t); drawLine(c.accent, Offset(w - t / 2, 0f), Offset(w - t / 2, b), t)
@@ -286,12 +278,12 @@ fun HexSpinner(modifier: Modifier = Modifier) {
     )
     Box(modifier.drawWithCache {
         val path = hexPath(size, 3.dp.toPx())
-        val len = androidx.compose.ui.graphics.PathMeasure().apply { setPath(path, true) }.length
+        val len = PathMeasure().apply { setPath(path, true) }.length
         onDrawBehind {
             val w = 3.dp.toPx()
-            drawPath(path, c.line, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
-            drawPath(path, c.accent, style = androidx.compose.ui.graphics.drawscope.Stroke(w,
-                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(len * 0.22f, len * 0.78f), -len * t)))
+            drawPath(path, c.line, style = Stroke(w))
+            drawPath(path, c.accent, style = Stroke(w,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(len * 0.22f, len * 0.78f), -len * t)))
         }
     })
 }
@@ -329,7 +321,7 @@ fun DecodeText(
         shown = text
     }
     Text(shown, style = style, color = color, modifier = modifier, maxLines = maxLines, softWrap = maxLines > 1,
-        overflow = androidx.compose.ui.text.style.TextOverflow.Clip)
+        overflow = TextOverflow.Clip)
 }
 
 /**
@@ -380,45 +372,12 @@ fun Glitch(trigger: Any?, modifier: Modifier = Modifier, durationMs: Int = 380, 
 private fun TintBox(color: Color, content: @Composable () -> Unit) {
     Box(
         Modifier
-            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
-                drawRect(color, blendMode = androidx.compose.ui.graphics.BlendMode.SrcIn)
+                drawRect(color, blendMode = BlendMode.SrcIn)
             },
     ) { content() }
-}
-
-/**
- * Boot-in: the element wipes in from the left with a brief flicker. [order] staggers
- * neighbours; [replay] restarts it (for example when Home is pressed).
- */
-fun Modifier.bootReveal(progress: Float): Modifier = graphicsLayer {
-    val p = progress.coerceIn(0f, 1f)
-    alpha = when {
-        p <= 0f -> 0f
-        p < 0.25f -> if ((p * 40).toInt() % 2 == 0) 0.25f else 0.9f
-        else -> 1f
-    }
-}.drawWithContent {
-    val p = progress.coerceIn(0f, 1f)
-    if (p >= 1f) drawContent() else clipRect(right = size.width * (p * 1.15f).coerceAtMost(1f)) { this@drawWithContent.drawContent() }
-}
-
-/** Shared boot clock: 0 → 1 over [durationMs] each time [replay] changes. */
-@Composable
-fun rememberBoot(replay: Any?, durationMs: Int = 900): Animatable<Float, *> {
-    val a = remember { Animatable(0f) }
-    LaunchedEffect(replay) {
-        a.snapTo(0f)
-        a.animateTo(1f, tween(durationMs, easing = LinearEasing))
-    }
-    return a
-}
-
-/** Progress of item [i] of [n] within a shared boot timeline. */
-fun stagger(t: Float, i: Int, n: Int, span: Float = 0.55f): Float {
-    val start = if (n <= 1) 0f else (1f - span) * i / (n - 1)
-    return ((t - start) / span).coerceIn(0f, 1f)
 }
 
 /**
@@ -426,8 +385,8 @@ fun stagger(t: Float, i: Int, n: Int, span: Float = 0.55f): Float {
  * accent, signal and alert bars flashing across. [amount] 0 draws normally, 1 is the worst.
  * The pattern steps rather than slides, so it reads as glitching, not wobbling.
  */
-fun Modifier.neonTear(amount: Float, c: NeonColors): Modifier = drawWithContent {
-    val a = amount.coerceIn(0f, 1f)
+fun Modifier.neonTear(c: NeonColors, amount: () -> Float): Modifier = drawWithContent {
+    val a = amount().coerceIn(0f, 1f)
     if (a < 0.02f) { drawContent(); return@drawWithContent }
     val r = Random((a * 24).toInt() * 7919 + 13)
     val slices = 14
@@ -442,6 +401,6 @@ fun Modifier.neonTear(amount: Float, c: NeonColors): Modifier = drawWithContent 
         val h = r.nextInt(2, 12).dp.toPx() * a
         val x = r.nextFloat() * size.width * 0.4f
         drawRect(colors[it % 3].copy(alpha = 0.75f * a * c.bloom.coerceAtLeast(0.5f)),
-            Offset(x, y), androidx.compose.ui.geometry.Size(size.width * (0.3f + r.nextFloat() * 0.7f), h))
+            Offset(x, y), Size(size.width * (0.3f + r.nextFloat() * 0.7f), h))
     }
 }

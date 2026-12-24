@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import dev.coollauncher.MainActivity
 import dev.coollauncher.R
@@ -70,7 +71,7 @@ class EdgeTileService : TileService() {
                     ComponentName(context, EdgeTileService::class.java), context.getString(R.string.edge_bar_name),
                     Icon.createWithResource(context, R.drawable.ic_tile_edge), context.mainExecutor,
                 ) { r ->
-                    if (r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) android.widget.Toast.makeText(context, "It's already in Quick Settings", android.widget.Toast.LENGTH_SHORT).show()
+                    if (r == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) Toast.makeText(context, "It's already in Quick Settings", Toast.LENGTH_SHORT).show()
                 }
             }.isSuccess
         }

@@ -17,13 +17,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import dev.coollauncher.media.AudioBars
-import kotlinx.coroutines.flow.first
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
+import dev.coollauncher.media.AudioBars
+import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.flow.first
 
 /**
  * Rounded bars that rise and fall with the music.

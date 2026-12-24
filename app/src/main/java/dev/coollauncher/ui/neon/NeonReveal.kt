@@ -6,8 +6,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -34,7 +36,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -45,11 +46,12 @@ import kotlin.math.roundToInt
  *  - Then a roller shutter runs across the screen from that side, and the app opens behind it.
  *
  * [band] is which third of the screen the swipe started in, 0 to 2.
- * [progress] is 0 at rest, 1 at the trigger, up to about 1.6 while launching.
+ * [progress] is 0 at rest, 1 at the trigger, up to about 1.6 while launching. It is read while
+ * drawing, so following a finger only redraws.
  */
 @Composable
 fun BoxScope.NeonSwipeReveal(
-    progress: Float,
+    progress: () -> Float,
     fromLeft: Boolean,
     anchorY: Float,
     label: String,
@@ -57,10 +59,11 @@ fun BoxScope.NeonSwipeReveal(
     fallbackIcon: ImageVector,
     band: Int = -1,
 ) {
-    val p = abs(progress)
-    if (p < 0.02f) return
+    val live by rememberUpdatedState(progress)
+    val out by remember { derivedStateOf { live() >= 0.02f } }
+    val armed by remember { derivedStateOf { live() >= 1f } }
+    if (!out) return
     val c = LocalNeon.current
-    val armed = p >= 1f
     val lock by animateFloatAsState(if (armed) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 900f), label = "lock")
     val measurer = rememberTextMeasurer()
     val name = remember(label, measurer) {
@@ -69,7 +72,8 @@ fun BoxScope.NeonSwipeReveal(
     val vector = rememberVectorPainter(fallbackIcon)
 
     Canvas(Modifier.fillMaxSize()) {
-        val q = p.coerceAtMost(1f)
+        val p = live()
+        val q = p.coerceIn(0f, 1f)
         val w = size.width
         val on = lock.coerceIn(0f, 1f)
 

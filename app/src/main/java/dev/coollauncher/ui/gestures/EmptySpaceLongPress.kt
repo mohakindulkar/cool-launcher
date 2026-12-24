@@ -5,12 +5,14 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -30,7 +32,7 @@ class LongPressLedger {
 }
 
 /** The home screen's ledger, for controls deep inside widgets. */
-val LocalLedger = androidx.compose.runtime.staticCompositionLocalOf { LongPressLedger() }
+val LocalLedger = staticCompositionLocalOf { LongPressLedger() }
 
 /** Marks this element as owning sideways drags, so home swipes leave them alone. */
 fun Modifier.claimsHorizontalSwipes(ledger: LongPressLedger): Modifier = pointerInput(ledger) {
@@ -82,7 +84,7 @@ fun Modifier.emptySpaceDoubleTap(enabled: Boolean, onDoubleTap: () -> Unit): Mod
     val latest by rememberUpdatedState(onDoubleTap)
     return if (!enabled) this else pointerInput(Unit) {
         var lastUp = 0L
-        var lastPos = androidx.compose.ui.geometry.Offset.Zero
+        var lastPos = Offset.Zero
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
             while (true) {

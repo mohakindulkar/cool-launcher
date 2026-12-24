@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleStartEffect
+import dev.coollauncher.edge.EdgeLog
 import dev.coollauncher.ui.neon.NeonMode
 import kotlinx.coroutines.delay
 
@@ -94,7 +95,7 @@ private fun readStrain(context: Context, before: Strain): Strain {
     val pm = context.getSystemService(PowerManager::class.java) ?: return Strain.None
     val heat = runCatching { pm.currentThermalStatus }.getOrDefault(0)
     val now = strainOf(pm.isPowerSaveMode, heat)
-    if (now != before) dev.coollauncher.edge.EdgeLog.add(context, "City motion $now: battery saver ${if (pm.isPowerSaveMode) "on" else "off"}, heat level $heat")
+    if (now != before) EdgeLog.add(context, "City motion $now: battery saver ${if (pm.isPowerSaveMode) "on" else "off"}, heat level $heat")
     return now
 }
 

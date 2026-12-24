@@ -1,6 +1,6 @@
 package dev.coollauncher.edge
 
-import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,64 +11,35 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.PixelFormat
-import android.graphics.RectF
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import android.view.Display
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
-import android.view.VelocityTracker
+import android.view.KeyEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.toBitmap
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import dev.coollauncher.data.AppRepository
 import dev.coollauncher.data.EdgeHandle
 import dev.coollauncher.data.UnlockFx
 import dev.coollauncher.system.HighRefresh
+import dev.coollauncher.system.Memory
 import dev.coollauncher.system.Permissions
+import dev.coollauncher.system.QuietNight
 import java.util.concurrent.Executors
-import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.roundToInt
-
-/** One stop on the edge rail. Index -1 is Home, 0 is the app you're in, 1+ go back in time. */
-data class EdgeItem(val label: String, val icon: ImageBitmap?, val task: RecentTask?, val pkg: String?)
-
-/** Compose-observable state shared between the touch strip and the panel. */
-class EdgeUiState {
-    var active by mutableStateOf(false)
-    var anchorY by mutableFloatStateOf(0f)
-    var items by mutableStateOf(listOf<EdgeItem>())
-    var selected by mutableIntStateOf(0)
-    var backProgress by mutableFloatStateOf(0f)
-    var backAnchorY by mutableFloatStateOf(0f)
-    var backFromLeft by mutableStateOf(false)
-    var railFromLeft by mutableStateOf(false)
-    var usingShizuku by mutableStateOf(false)
-    /** On the home screen there's no current app, so slot 0 is the most recent app and opens it. */
-    var zeroLaunches by mutableStateOf(false)
-    /** A short note above the rail, e.g. when Shizuku isn't connected. */
-    var hint by mutableStateOf<String?>(null)
-}
-
-/** How far you pull in before Back will fire on release. */
-private const val BACK_ARM_DP = 44f
 
 /**
  * How much of the screen's height each edge strip covers, centred. Back works anywhere on it;
@@ -94,7 +65,7 @@ class EdgeBarService : Service() {
         @Volatile var connected = false
         /** The launcher sets this from its own onResume/onPause, so the bar knows when you're home. */
         @Volatile var homeInFront = false
-            set(v) { field = v; instance?.let { s -> s.main.post { if (v) s.onLauncherResumed() else s.watchUpright(3_000) } } }
+            set(v) { field = v; instance?.let { s -> s.main.post { if (v) s.onLauncherResumed() else s.games.watchUpright(3_000) } } }
 
         @Volatile private var instance: EdgeBarService? = null
 
@@ -121,7 +92,7 @@ class EdgeBarService : Service() {
         /** The service is needed while either the edge bar or the unlock animation is on. */
         fun wanted(context: Context): Boolean {
             val p = context.getSharedPreferences("launcher", MODE_PRIVATE)
-            return p.getBoolean("edge_bar_enabled", true) ||
+            return p.getBoolean(EdgeSwitch.ENABLED, true) ||
                 p.getInt("unlock_fx", UnlockFx.Full.ordinal) != UnlockFx.Off.ordinal
         }
     }
@@ -154,17 +125,17 @@ class EdgeBarService : Service() {
             val wasLocked = screenLocked
             screenLocked = when (i.action) {
                 Intent.ACTION_SCREEN_OFF -> true
-                Intent.ACTION_USER_PRESENT -> { dev.coollauncher.system.QuietNight.endIfMorning(this@EdgeBarService); false }
+                Intent.ACTION_USER_PRESENT -> { QuietNight.endIfMorning(this@EdgeBarService); false }
                 else -> keyguardLocked()
             }
             refreshHandle()
-            if (i.action == Intent.ACTION_SCREEN_OFF) { removeFx(); armFx() }
-            if (wasLocked && !screenLocked) playUnlockFx()
+            if (i.action == Intent.ACTION_SCREEN_OFF) { unlock.remove(); unlock.arm() }
+            if (wasLocked && !screenLocked) unlock.play()
             if (screenLocked && i.action == Intent.ACTION_SCREEN_ON) main.post(unlockWatch)
         }
     }
 
-    private fun keyguardLocked() = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+    private fun keyguardLocked() = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
     /**
      * vivo doesn't always send "user present" after an unlock, which left the strips hidden
@@ -174,13 +145,13 @@ class EdgeBarService : Service() {
     private val unlockWatch: Runnable = object : Runnable {
         override fun run() {
             if (!screenLocked) return
-            val interactive = getSystemService(android.os.PowerManager::class.java)?.isInteractive == true
+            val interactive = getSystemService(PowerManager::class.java)?.isInteractive == true
             if (!interactive) return // screen went off again; SCREEN_ON restarts the watch
             if (!keyguardLocked()) {
                 screenLocked = false
                 EdgeLog.add(this@EdgeBarService, "Unlocked: strips back")
                 refreshHandle()
-                playUnlockFx()
+                unlock.play()
                 reclaimSoon()
             } else {
                 main.postDelayed(this, 120)
@@ -190,8 +161,7 @@ class EdgeBarService : Service() {
 
     /** Called by the launcher when it comes to the front: if it's showing, the phone is unlocked. */
     fun onLauncherResumed() {
-        main.removeCallbacks(uprightWatch)
-        if (gameActive) exitGameMode()
+        games.atHomeNow()
         if (screenLocked && !keyguardLocked()) { screenLocked = false; refreshHandle() }
         reclaimSoon()
     }
@@ -228,7 +198,7 @@ class EdgeBarService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground() // safe to call again; satisfies the 5s foreground deadline
-        if (intent?.action == ACTION_PREVIEW_FX) main.postDelayed({ playUnlockFx(preview = true) }, 350)
+        if (intent?.action == ACTION_PREVIEW_FX) main.postDelayed({ unlock.play(preview = true) }, 350)
         return START_STICKY
     }
 
@@ -282,118 +252,33 @@ class EdgeBarService : Service() {
         io.execute {
             runCatching { ShizukuTasks.recentTasks(this) }
                 .onSuccess { shizukuTasks = it; prefs.edit().remove("shizuku_error").apply() }
-                .onFailure { e ->
-                    shizukuTasks = null
-                    val root = generateSequence(e) { it.cause }.last()
-                    prefs.edit().putString("shizuku_error", "${root.javaClass.simpleName}: ${root.message}".take(200)).apply()
-                }
+                .onFailure { shizukuTasks = null; noteShizukuError(it) }
         }
     }
 
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+    private fun noteShizukuError(e: Throwable) {
+        val root = generateSequence(e) { it.cause }.last()
+        prefs.edit().putString("shizuku_error", "${root.javaClass.simpleName}: ${root.message}".take(200)).apply()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        val landscape = newConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        main.removeCallbacks(gameCheck)
-        if (landscape) {
-            removeFx()
-            if (prefs.getBoolean("game_mode", true)) {
-                gameChecks = 0
-                main.postDelayed(gameCheck, 500)
-            }
-        } else if (gameActive) {
-            // The game may only have been turned upright. Home ends it at once, the watch if you went elsewhere.
-            if (homeInFront || !Permissions.hasUsageAccess(this)) exitGameMode() else watchUpright(3_000)
-        }
-        if (gameActive) return
+        if (!portrait) unlock.remove()
+        games.turned()
+        if (games.active) return
         refreshHandle()
         reclaimSoon()
     }
 
     // ---- Game mode ----
 
-    private var gameActive = false
-    private val displays by lazy { getSystemService(android.hardware.display.DisplayManager::class.java) }
-    private var gameChecks = 0
-
-    /**
-     * Landscape: find out what's in front. A game that's just starting may still be behind its
-     * launcher (Stage Z-Tune opens CODM), so look a few times over the next couple of seconds.
-     */
-    private val gameCheck: Runnable = object : Runnable {
-        override fun run() {
-            if (gameActive) return
-            val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-            if (!landscape) return
-            io.execute {
-                val pkg = foregroundPackage()
-                val game = pkg != null && isGame(pkg)
-                main.post {
-                    val stillLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                    when {
-                        !stillLandscape || gameActive -> Unit
-                        game -> enterGameMode(pkg!!)
-                        ++gameChecks < 4 -> main.postDelayed(this, 700)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun isGame(pkg: String) =
-        GameMode.triggers(this, pkg, prefs.getStringSet(GameMode.ON, null).orEmpty(), prefs.getStringSet(GameMode.OFF, null).orEmpty())
-
-    private var watchUntil = 0L
-    private var lastLook = 0L
-
-    /** Upright, look for a game for the next [ms]. */
-    private fun watchUpright(ms: Long) {
-        main.removeCallbacks(uprightWatch)
-        if (!prefs.getBoolean("game_mode", true)) return
-        watchUntil = android.os.SystemClock.uptimeMillis() + ms
-        lastLook = System.currentTimeMillis() - 3_000
-        main.postDelayed(uprightWatch, 500)
-    }
-
-    /**
-     * Android never says which app is in front, so ask: twice a second just after you leave home,
-     * then every four seconds while a game is open upright. In landscape it stops.
-     */
-    private val uprightWatch: Runnable = object : Runnable {
-        override fun run() {
-            if (homeInFront || resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) return
-            io.execute {
-                val since = lastLook
-                lastLook = System.currentTimeMillis() - 500 // a little overlap, so nothing slips between looks
-                // Null: nothing new came to the front, so whatever was there still is.
-                val pkg = if (Permissions.hasUsageAccess(this@EdgeBarService)) Permissions.frontSince(this@EdgeBarService, since) else foregroundPackage()
-                main.post {
-                    if (homeInFront || !connected) return@post
-                    if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) return@post
-                    val now = android.os.SystemClock.uptimeMillis()
-                    if (pkg != null && pkg != "com.android.systemui") {
-                        val game = isGame(pkg)
-                        if (game && !gameActive) enterGameMode(pkg)
-                        // Off to answer a message: keep an eye out for a few minutes in case you come back.
-                        if (!game && gameActive) { exitGameMode(); watchUntil = now + 180_000 }
-                    }
-                    val soon = !gameActive && watchUntil - now in 0..3_000
-                    if (gameActive || now < watchUntil) { main.removeCallbacks(this); main.postDelayed(this, if (soon) 500 else 4_000) }
-                }
-            }
-        }
-    }
-
-    private fun foregroundPackage(): String? {
-        if (ShizukuTasks.state(this) == ShizukuState.Ready) {
-            runCatching { ShizukuTasks.recentTasks(this, 1).firstOrNull()?.packageName }.getOrNull()?.let { return it }
-        }
-        return Permissions.recentPackages(this, 1).firstOrNull()
-    }
+    private val games by lazy { GameWatch(this, prefs, main, io, ::enterGameMode, ::exitGameMode) }
+    private val displays by lazy { getSystemService(DisplayManager::class.java) }
 
     /** The edge windows exist only while the bar is on and no game is; then nothing is drawn over other apps. */
     private fun syncBar() {
-        if (prefs.getBoolean(EdgeSwitch.ENABLED, true) && !gameActive) {
-            if (handleView == null) { addPanel(); addHandle(); addLeftHandle(); reclaimSoon() }
+        if (prefs.getBoolean(EdgeSwitch.ENABLED, true) && !games.active) {
+            if (handleView == null) { addPanel(); addHandle(fromLeft = false); addHandle(fromLeft = true); reclaimSoon() }
         } else removeBar()
         refreshHandle()
     }
@@ -412,11 +297,10 @@ class EdgeBarService : Service() {
 
     /** Removes every window this service owns and frees what it can, until the game ends. */
     private fun enterGameMode(pkg: String) {
-        gameActive = true
         main.removeCallbacks(reclaim)
         main.removeCallbacks(hidePanel)
         main.removeCallbacks(unlockWatch)
-        removeFx()
+        unlock.remove()
         removeBar()
         iconCache.clear()
         labelCache.clear()
@@ -427,12 +311,11 @@ class EdgeBarService : Service() {
         GameMode.set(true, pkg)
         // This process is never idle enough for Android to tidy it, so hand the memory back now,
         // once the launcher's screen has closed, instead of at some moment in the match.
-        main.postDelayed({ if (gameActive) io.execute { Runtime.getRuntime().gc() } }, 2000)
+        main.postDelayed({ if (games.active) Memory.giveBack() }, 2000)
         EdgeLog.add(this, "Game mode on: $pkg")
     }
 
     private fun exitGameMode() {
-        gameActive = false
         displays?.registerDisplayListener(displayListener, main)
         GameMode.set(false, null)
         EdgeLog.add(this, "Game mode off")
@@ -442,65 +325,7 @@ class EdgeBarService : Service() {
 
     // ---- Unlock animation ----
 
-    private var fxView: ComposeView? = null
-    private var lastFxAt = 0L
-    private var offDuringCall = false
-    /** Set once the armed animation should start moving. */
-    private var fxRunning = androidx.compose.runtime.mutableStateOf(false)
-
-    private fun removeFx() {
-        val v = fxView ?: return
-        fxView = null
-        v.disposeComposition()
-        runCatching { wm.removeView(v) }
-    }
-
-    /**
-     * Gets the next unlock animation ready while the screen is off: the window is added and
-     * composed, holding its first frame. The lock screen sits above app overlays, so nothing
-     * shows until it goes away, and then the animation is already covering the home screen
-     * instead of popping in a second later.
-     */
-    private fun armFx() {
-        val level = UnlockFx.entries.getOrElse(prefs.getInt("unlock_fx", UnlockFx.Full.ordinal)) { UnlockFx.Full }
-        offDuringCall = inCall()
-        if (level == UnlockFx.Off || gameActive || offDuringCall) return
-        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        if (landscape) return
-        showFx(level, running = false)
-    }
-
-    /**
-     * Plays Braindance boot or Cyberpsychosis spike (picked at random) over whatever is on
-     * screen, once per unlock. The window never takes touches, so you can start using the phone
-     * straight away; it removes itself when the animation ends.
-     */
-    private fun playUnlockFx(preview: Boolean = false) {
-        val level = UnlockFx.entries.getOrElse(prefs.getInt("unlock_fx", UnlockFx.Full.ordinal)) { UnlockFx.Full }
-        // Already armed behind the lock screen: just start it.
-        if (fxView != null && !fxRunning.value) { startFx(fxView!!); return }
-        // The screen went off during a call (phone at your ear): coming back isn't an unlock.
-        if (!preview && offDuringCall) { offDuringCall = false; return }
-        if (level == UnlockFx.Off && !preview) return
-        val landscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        if (!preview && (gameActive || landscape)) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (!preview && now - lastFxAt < 4000) return
-        if (fxView != null) return
-        showFx(level, running = true)
-    }
-
-    /**
-     * True during a phone or VoIP call. Holding the phone to your ear turns the screen off
-     * without locking it, so there's no unlock to wait for; don't set the animation up then.
-     */
-    private fun inCall(): Boolean {
-        val mode = getSystemService(android.media.AudioManager::class.java)?.mode ?: return false
-        return mode == android.media.AudioManager.MODE_IN_CALL ||
-            mode == android.media.AudioManager.MODE_IN_COMMUNICATION ||
-            mode == android.media.AudioManager.MODE_RINGTONE ||
-            mode == android.media.AudioManager.MODE_CALL_SCREENING
-    }
+    private val unlock by lazy { UnlockWindow(this, wm, owner, main, prefs, ::keyguardLocked, blocked = { games.active || !portrait }) }
 
     /**
      * Watches the display itself, which also reports screen-on and screen-off events that
@@ -508,77 +333,20 @@ class EdgeBarService : Service() {
      * with an animation waiting, make sure something will start it or take it away, so it can
      * never sit frozen on screen.
      */
-    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+    private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
             // Cheapest test first: this also fires on every refresh-rate change.
-            if (fxView == null || fxRunning.value || displayId != android.view.Display.DEFAULT_DISPLAY) return
-            val on = getSystemService(android.hardware.display.DisplayManager::class.java)
-                ?.getDisplay(displayId)?.state == android.view.Display.STATE_ON
-            if (!on) return
+            if (!unlock.waiting || displayId != Display.DEFAULT_DISPLAY) return
+            if (displays?.getDisplay(displayId)?.state != Display.STATE_ON) return
             if (keyguardLocked()) {
                 screenLocked = true
                 main.removeCallbacks(unlockWatch)
                 main.post(unlockWatch)
             }
-            main.removeCallbacks(fxStuckCheck)
-            main.postDelayed(fxStuckCheck, 1200)
+            unlock.checkSoon()
         }
-    }
-
-    /** Screen on, nothing locked, animation still waiting: a call or an odd wake-up. Drop it. */
-    private val fxStuckCheck = Runnable {
-        val interactive = getSystemService(android.os.PowerManager::class.java)?.isInteractive == true
-        if (fxView != null && !fxRunning.value && interactive && !keyguardLocked()) {
-            EdgeLog.add(this, "Unlock animation dropped (screen on without a lock)")
-            removeFx()
-        }
-    }
-
-    private fun startFx(view: ComposeView) {
-        lastFxAt = android.os.SystemClock.elapsedRealtime()
-        fxRunning.value = true
-        // Safety net: never leave the overlay up if the animation is interrupted.
-        main.postDelayed({ if (fxView === view) removeFx() }, 4000)
-    }
-
-    private fun showFx(level: UnlockFx, running: Boolean) {
-        val intensity = if (level == UnlockFx.Subtle) 0.55f else 1f
-        val kind = dev.coollauncher.ui.neon.UnlockFxKind.entries.random()
-        val accent = dev.coollauncher.data.Accent.entries.getOrElse(prefs.getInt("accent", dev.coollauncher.data.Accent.Auto.ordinal)) { dev.coollauncher.data.Accent.Auto }
-        val mode = runCatching {
-            dev.coollauncher.system.neonModeFor(dev.coollauncher.system.phoneStateNow(this), java.time.LocalTime.now().hour)
-        }.getOrNull()
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        }
-        val runningState = androidx.compose.runtime.mutableStateOf(false)
-        fxRunning = runningState
-        val view = ComposeView(this).apply {
-            setViewTreeLifecycleOwner(owner)
-            setViewTreeSavedStateRegistryOwner(owner)
-            setContent {
-                val content: @androidx.compose.runtime.Composable () -> Unit = {
-                    dev.coollauncher.ui.neon.UnlockFxOverlay(kind, intensity, runningState.value) { main.post { removeFx() } }
-                }
-                if (mode != null) dev.coollauncher.ui.neon.NeonTheme(accent, mode, content)
-                else dev.coollauncher.ui.neon.NeonTheme(accent, content = content)
-            }
-        }
-        fxView = view
-        if (runCatching { wm.addView(view, params) }.isFailure) { fxView = null; return }
-        HighRefresh.requestOnView(view)
-        if (running) startFx(view)
     }
 
     override fun onDestroy() {
@@ -591,86 +359,36 @@ class EdgeBarService : Service() {
             handleView?.let { runCatching { wm.removeView(it) } }
             leftView?.let { runCatching { wm.removeView(it) } }
             panelView?.let { runCatching { wm.removeView(it) } }
-            removeFx()
+            unlock.remove()
             runCatching { displays?.unregisterDisplayListener(displayListener) }
-            if (gameActive) GameMode.set(false, null)
+            if (games.active) GameMode.set(false, null)
             owner.stop()
         }
-        main.removeCallbacks(uprightWatch)
-        main.removeCallbacks(gameCheck)
+        games.stop()
         io.shutdown()
         keys.shutdown()
         super.onDestroy()
     }
 
-    private fun dp(v: Float) = v * resources.displayMetrics.density
+    private val portrait get() = resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
+    internal fun dp(v: Float) = v * resources.displayMetrics.density
 
-    private val overlayType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-
-    private fun addHandle() {
-        val screenH = resources.displayMetrics.heightPixels
-        val params = WindowManager.LayoutParams(
-            dp(20f).toInt(),
-            (screenH * EDGE_STRIP_FRACTION).toInt(),
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            // No refresh rate here: this window sits over every app, and would hold the screen at 120 Hz.
-        }
-        val view = HandleView(this, fromLeft = false)
-        handleView = view
-        handleParams = params
-        wm.addView(view, params)
-        refreshHandle()
-    }
-
-    /** A back-only strip on the left edge, mirroring the right one. */
-    private fun addLeftHandle() {
-        val screenH = resources.displayMetrics.heightPixels
-        val params = WindowManager.LayoutParams(
-            dp(18f).toInt(),
-            (screenH * EDGE_STRIP_FRACTION).toInt(),
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        }
-        val view = HandleView(this, fromLeft = true)
-        leftView = view
-        leftParams = params
+    /** A touch strip on one edge; the left one only does Back. It never asks for a refresh rate: it sits over every app, and would hold the screen at 120 Hz. */
+    private fun addHandle(fromLeft: Boolean) {
+        val params = overlayParams(
+            touch = true, width = dp(if (fromLeft) 18f else 20f).toInt(), height = (resources.displayMetrics.heightPixels * EDGE_STRIP_FRACTION).toInt(),
+            at = (if (fromLeft) Gravity.START else Gravity.END) or Gravity.CENTER_VERTICAL,
+        )
+        val view = HandleView(this, fromLeft)
+        if (fromLeft) { leftView = view; leftParams = params } else { handleView = view; handleParams = params }
         wm.addView(view, params)
         refreshHandle()
     }
 
     private fun addPanel() {
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            overlayType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.END or Gravity.TOP
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            HighRefresh.bestModeId(this@EdgeBarService)?.let { preferredDisplayModeId = it }
-        }
-        val view = ComposeView(this).apply {
-            setViewTreeLifecycleOwner(owner)
-            setViewTreeSavedStateRegistryOwner(owner)
-            setContent { EdgePanel(ui) }
-        }
+        val params = overlayParams(touch = false)
+        HighRefresh.bestModeId(this)?.let { params.preferredDisplayModeId = it }
+        val view = overlayView(this, owner) { EdgePanel(ui) }
         panelView = view
         // Hidden until a swipe starts. A full-screen overlay that's always there makes apps that
         // guard against tapjacking (Google's account menu, ⋮ menus, payment screens) ignore taps.
@@ -704,7 +422,7 @@ class EdgeBarService : Service() {
             view.systemGestureExclusionRects = emptyList()
             runCatching { wm.updateViewLayout(view, params) }
             view.post {
-                view.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, view.width, view.height))
+                view.systemGestureExclusionRects = listOf(Rect(0, 0, view.width, view.height))
                 view.requestNavHidden()
             }
         }
@@ -721,8 +439,7 @@ class EdgeBarService : Service() {
 
     private fun refreshHandle() {
         // Off in landscape, so games and videos get the whole screen edge.
-        val portrait = resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        val on = prefs.getBoolean("edge_bar_enabled", true) && !screenLocked && portrait
+        val on = prefs.getBoolean(EdgeSwitch.ENABLED, true) && !screenLocked && portrait
         val style = EdgeHandle.entries.getOrElse(prefs.getInt("edge_handle", EdgeHandle.Subtle.ordinal)) { EdgeHandle.Subtle }
         val alpha = when (style) { EdgeHandle.Visible -> 0.85f; EdgeHandle.Subtle -> 0.3f; EdgeHandle.Hidden -> 0f }
         fun apply(view: HandleView?, params: WindowManager.LayoutParams?, enabled: Boolean) {
@@ -744,10 +461,10 @@ class EdgeBarService : Service() {
     private val keys = Executors.newSingleThreadExecutor()
 
     private fun key(code: Int) = keys.execute {
-        val name = when (code) { 4 -> "Back"; 3 -> "Home"; 187 -> "Recents"; else -> "Key $code" }
+        val name = when (code) { KeyEvent.KEYCODE_BACK -> "Back"; KeyEvent.KEYCODE_HOME -> "Home"; else -> "Recents" }
         if (ShizukuTasks.state(this) != ShizukuState.Ready) {
             EdgeLog.add(this, "$name: Shizuku not connected")
-            main.post { android.widget.Toast.makeText(this, "Edge bar: $name needs Shizuku running", android.widget.Toast.LENGTH_SHORT).show() }
+            main.post { Toast.makeText(this, "Edge bar: $name needs Shizuku running", Toast.LENGTH_SHORT).show() }
             return@execute
         }
         val ok = ShizukuTasks.pressKey(code)
@@ -756,14 +473,14 @@ class EdgeBarService : Service() {
         prefs.edit().apply {
             if (ok) remove("input_error") else putString("input_error", err ?: "Shizuku didn't run the key press")
         }.apply()
-        if (!ok) main.post { android.widget.Toast.makeText(this, "Edge bar: $name failed. Settings → Edge bar shows why.", android.widget.Toast.LENGTH_SHORT).show() }
+        if (!ok) main.post { Toast.makeText(this, "Edge bar: $name failed. Settings → Edge bar shows why.", Toast.LENGTH_SHORT).show() }
     }
 
     /** Called by the strip so the log shows whether vivo took the swipe away. */
     fun logGesture(line: String) = EdgeLog.add(this, line)
 
     private fun goHome() {
-        if (ShizukuTasks.state(this) == ShizukuState.Ready) key(3) // KEYCODE_HOME
+        if (ShizukuTasks.state(this) == ShizukuState.Ready) key(KeyEvent.KEYCODE_HOME)
         else packageManager.getLaunchIntentForPackage(packageName)
             ?.let { runCatching { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
@@ -782,11 +499,11 @@ class EdgeBarService : Service() {
         val cached = shizukuTasks
         if (cached != null && cached.isNotEmpty()) {
             // Shizuku: the system's own Recents list, already fetched.
-            ui.items = listOf(homeItem()) + cached.map { t -> EdgeItem(label(t.packageName), icon(t.packageName), t, t.packageName) }
+            ui.items = fromShizuku(cached)
             ui.usingShizuku = true
             ui.hint = null
         } else {
-            ui.items = buildFallbackItems(onHome)
+            ui.items = listOf(homeItem()) + recentWithoutShizuku()
             ui.usingShizuku = false
             ui.hint = when {
                 !shizukuReady -> "NO SHIZUKU: GESTURES NEED IT"
@@ -798,10 +515,10 @@ class EdgeBarService : Service() {
         if (shizukuReady) {
             io.execute {
                 val tasks = runCatching { ShizukuTasks.recentTasks(this) }
-                    .onFailure { e -> prefs.edit().putString("shizuku_error", "${generateSequence(e) { it.cause }.last().javaClass.simpleName}: ${generateSequence(e) { it.cause }.last().message}".take(200)).apply() }
+                    .onFailure(::noteShizukuError)
                     .getOrNull() ?: return@execute
                 shizukuTasks = tasks
-                val items = listOf(homeItem()) + tasks.map { t -> EdgeItem(label(t.packageName), icon(t.packageName), t, t.packageName) }
+                val items = fromShizuku(tasks)
                 main.post {
                     if (ui.active && tasks.isNotEmpty() && ui.selected == 0 && items.map { it.pkg } != ui.items.map { it.pkg }) {
                         ui.items = items
@@ -840,7 +557,7 @@ class EdgeBarService : Service() {
             }
             item.pkg != null -> launchPackage(item.pkg)
         }
-        if (item != null && sel >= 0) watchUpright(3_000)
+        if (item != null && sel >= 0) games.watchUpright(3_000)
     }
 
     fun cancelSwitch() { ui.active = false; hidePanelSoon() }
@@ -860,186 +577,27 @@ class EdgeBarService : Service() {
     }
 
     fun endBack(commit: Boolean) {
-        if (commit) key(4) // KEYCODE_BACK
+        if (commit) key(KeyEvent.KEYCODE_BACK)
         ui.backProgress = 0f
         if (!ui.active) hidePanelSoon()
     }
 
-    fun recents() { key(187) } // KEYCODE_APP_SWITCH
+    fun recents() { key(KeyEvent.KEYCODE_APP_SWITCH) }
 
     private fun homeItem() = EdgeItem("Home", null, null, null)
 
-    /**
-     * The switcher list without Shizuku: recent apps from usage access (needs that permission),
-     * newest first. [onHome] drops the current-app "stay here" slot, since there's no app in front.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    private fun buildFallbackItems(onHome: Boolean): List<EdgeItem> {
-        val recent = Permissions.recentPackages(this, limit = 8)
-            .filter { it != packageName && launchable.getOrPut(it) { packageManager.getLaunchIntentForPackage(it) != null } }
-        return listOf(homeItem()) + recent.take(8).map { EdgeItem(label(it), icon(it), null, it) }
-    }
+    /** The switcher's list without Shizuku: recent apps from usage access, newest first. */
+    private fun recentWithoutShizuku() = Permissions.recentPackages(this, limit = 8)
+        .filter { it != packageName && launchable.getOrPut(it) { packageManager.getLaunchIntentForPackage(it) != null } }
+        .map { EdgeItem(label(it), icon(it), null, it) }
+
+    private fun fromShizuku(tasks: List<RecentTask>) = listOf(homeItem()) + tasks.map { EdgeItem(label(it.packageName), icon(it.packageName), it, it.packageName) }
 
     private fun label(pkg: String) = labelCache.getOrPut(pkg) {
         runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
     }
 
     private fun icon(pkg: String) = iconCache.getOrPut(pkg) {
-        runCatching {
-            val px = dp(64f).toInt()
-            packageManager.getApplicationIcon(pkg).toBitmap(px, px).asImageBitmap()
-        }.getOrNull()
-    }
-
-    /** The thin touch strip. Draws a small pill so you can find it. */
-    @SuppressLint("ViewConstructor")
-    class HandleView(private val service: EdgeBarService, private val fromLeft: Boolean) : View(service) {
-        var alphaLevel = 0.3f
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = runCatching { service.getColor(android.R.color.system_accent1_200) }.getOrDefault(0xFFC3D88A.toInt())
-        }
-        private val slop = ViewConfiguration.get(service).scaledTouchSlop.toFloat()
-        private val holdMs = 420L
-        private var x0 = 0f
-        private var y0 = 0f
-        private var axis = 0 // 0 undecided, 1 vertical, 2 horizontal, 3 held
-        private var backArmed = false
-        private val hold = Runnable {
-            if (axis == 0) {
-                axis = 3
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                service.recents()
-            }
-        }
-
-        // Tell Android this strip is ours, so the system back gesture doesn't grab the swipe
-        // half-way through and cancel it (that's when the stock back arrow showed up instead).
-        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-            super.onLayout(changed, left, top, right, bottom)
-            systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, width, height))
-        }
-
-        // Android caps how much of an edge a window may claim from the back gesture (~200dp),
-        // except for windows that ask for the navigation bar to be hidden with swipe-to-reveal,
-        // the way full-screen games do. Asking that here lifts the cap for the strip. The strip
-        // never takes focus, so the request doesn't actually hide anything on screen.
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            requestNavHidden()
-        }
-
-        fun requestNavHidden() {
-            runCatching {
-                windowInsetsController?.let {
-                    it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                    it.hide(android.view.WindowInsets.Type.navigationBars())
-                }
-            }
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            if (alphaLevel <= 0f) return
-            paint.alpha = (alphaLevel * 255).toInt()
-            val w = service.dp(4f)
-            // The visible pill stays its old size; the touch area around it is much taller.
-            val h = resources.displayMetrics.heightPixels * 0.13f
-            val left = if (fromLeft) service.dp(3f) else width - w - service.dp(3f)
-            val top = (height - h) / 2f
-            canvas.drawRoundRect(RectF(left, top, left + w, top + h), w, w, paint)
-        }
-
-        private var velocity: VelocityTracker? = null
-
-        private fun pulled(e: MotionEvent) = if (fromLeft) e.rawX - x0 else x0 - e.rawX
-
-        private fun startBack(e: MotionEvent) {
-            axis = 2
-            if (service.ui.active) service.cancelSwitch()
-            moveBack(e)
-        }
-
-        private fun moveBack(e: MotionEvent) {
-            val pulled = pulled(e)
-            service.updateBack((pulled / service.dp(72f)).coerceIn(0f, 1.2f), y0, fromLeft)
-            // Buzz when Back arms, like the system back gesture; a softer one if you pull back out.
-            val armed = pulled > service.dp(BACK_ARM_DP)
-            if (armed != backArmed) {
-                backArmed = armed
-                performHapticFeedback(
-                    when {
-                        Build.VERSION.SDK_INT >= 34 && armed -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
-                        Build.VERSION.SDK_INT >= 34 -> HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
-                        armed -> HapticFeedbackConstants.VIRTUAL_KEY
-                        else -> HapticFeedbackConstants.TEXT_HANDLE_MOVE
-                    }
-                )
-            }
-        }
-
-        @SuppressLint("ClickableViewAccessibility")
-        override fun onTouchEvent(e: MotionEvent): Boolean {
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    x0 = e.rawX; y0 = e.rawY; axis = 0; backArmed = false
-                    velocity?.recycle()
-                    velocity = VelocityTracker.obtain().also { it.addMovement(e) }
-                    postDelayed(hold, holdMs)
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    velocity?.addMovement(e)
-                    val dx = e.rawX - x0
-                    val dy = e.rawY - y0
-                    val inward = if (fromLeft) dx else -dx
-                    if (axis == 0 && hypot(dx, dy) > slop) {
-                        removeCallbacks(hold)
-                        // Lean towards Back: only a clearly vertical start is an app switch.
-                        if (abs(dy) > abs(dx) * 1.6f || inward < 0) {
-                            axis = 1
-                            service.beginSwitch(y0, fromLeft)
-                        } else {
-                            startBack(e)
-                        }
-                    }
-                    when (axis) {
-                        1 -> {
-                            // Changed your mind into a sideways swipe before picking an app: it's Back.
-                            if (service.ui.selected == 0 && inward > service.dp(36f) && inward > abs(dy) * 1.2f) startBack(e)
-                            else service.updateSwitch(dy, this)
-                        }
-                        2 -> moveBack(e)
-                    }
-                }
-                MotionEvent.ACTION_UP -> {
-                    removeCallbacks(hold)
-                    velocity?.addMovement(e)
-                    velocity?.computeCurrentVelocity(1000)
-                    val vx = (velocity?.xVelocity ?: 0f).let { if (fromLeft) it else -it }
-                    when (axis) {
-                        1 -> service.commitSwitch()
-                        // Back fires past the arm point, or on a quick inward flick.
-                        2 -> {
-                            val commit = pulled(e) > service.dp(BACK_ARM_DP) ||
-                                (pulled(e) > service.dp(20f) && vx > service.dp(500f))
-                            if (!commit) service.logGesture("Back swipe too short (${(pulled(e) / service.dp(1f)).toInt()}dp)")
-                            service.endBack(commit)
-                        }
-                    }
-                    axis = 0
-                    velocity?.recycle(); velocity = null
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    removeCallbacks(hold)
-                    if (axis == 1) service.cancelSwitch()
-                    // The system took the touch away mid-swipe: its own back gesture won.
-                    if (axis == 2) {
-                        service.logGesture("Back swipe taken by the system at ${(pulled(e) / service.dp(1f)).toInt()}dp")
-                        service.endBack(commit = false)
-                    }
-                    axis = 0
-                    velocity?.recycle(); velocity = null
-                }
-            }
-            return true
-        }
+        runCatching { AppRepository.glyph(packageManager.getApplicationIcon(pkg)) }.getOrNull()
     }
 }

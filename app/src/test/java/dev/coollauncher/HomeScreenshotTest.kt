@@ -1,13 +1,15 @@
 package dev.coollauncher
 
+import androidx.compose.ui.test.junit4.createComposeRule
 import dev.coollauncher.data.Backdrop
 import dev.coollauncher.data.NeonClock
 import dev.coollauncher.system.PhoneState
 import dev.coollauncher.system.WeatherNow
+import dev.coollauncher.ui.neon.District
 import dev.coollauncher.ui.neon.HomeStyle
 import dev.coollauncher.ui.neon.MusicState
 import dev.coollauncher.ui.neon.NeonMode
-import androidx.compose.ui.test.junit4.createComposeRule
+import dev.coollauncher.ui.neon.districtAt
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,7 +22,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "w393dp-h873dp-night-xxhdpi")
 class HomeScreenshotTest {
     @get:Rule val compose = createComposeRule()
-    private fun at(h: Int, m: Int = 12) = (0L..3L).map { Fixtures.evening.withHour(h).withMinute(m).minusDays(it) }.first { dev.coollauncher.ui.neon.districtAt(it) == dev.coollauncher.ui.neon.District.Core }
+    private fun at(h: Int, m: Int = 12) = (0L..3L).map { Fixtures.evening.withHour(h).withMinute(m).minusDays(it) }.first { districtAt(it) == District.Core }
 
     @Test fun nightRain() = compose.shoot("home_night_rain") { Fixtures.Home(now = at(21, 47)) }
     @Test fun day() = compose.shoot("home_day") { Fixtures.Home(HomeStyle(showSigns = true), MusicState.Idle, now = at(11), weather = WeatherNow("Sunny", 31, 0L, "Downtown"), phone = PhoneState(92, true, 31f, 3_900_000_000L, 7_700_000_000L, minutesToFull = 23)) }

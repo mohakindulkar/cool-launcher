@@ -1,12 +1,12 @@
 package dev.coollauncher.system
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 data class WeatherNow(val condition: String, val tempC: Int, val fetchedAt: Long, val place: String = "")
 

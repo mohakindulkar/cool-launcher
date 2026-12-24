@@ -20,8 +20,8 @@ android {
         applicationId = "dev.coollauncher"
         minSdk = 31
         targetSdk = 37
-        versionCode = 39
-        versionName = "0.7.7"
+        versionCode = 40
+        versionName = "0.7.8"
     }
 
     signingConfigs {
@@ -43,6 +43,10 @@ android {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
+
+    // The screens are in English; the libraries bring their few words in 80 languages.
+    androidResources { localeFilters += "en" }
+    packaging { resources.excludes += listOf("kotlin/**", "DebugProbesKt.bin", "META-INF/androidx/**", "META-INF/*.version") }
 
     buildFeatures {
         compose = true
@@ -80,7 +84,6 @@ dependencies {
     implementation(composeBom)
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")

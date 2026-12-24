@@ -1,6 +1,7 @@
 package dev.coollauncher.system
 
 import android.app.AppOpsManager
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
@@ -17,8 +18,6 @@ object Permissions {
 
     fun canDrawOverlays(context: Context) = Settings.canDrawOverlays(context)
 
-    fun canWriteSettings(context: Context) = Settings.System.canWrite(context)
-
     fun hasUsageAccess(context: Context): Boolean {
         val ops = context.getSystemService(AppOpsManager::class.java)
         val mode = ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
@@ -30,9 +29,6 @@ object Permissions {
     /** The edge bar is a "display over other apps" overlay now, not an accessibility service. */
     fun edgeOverlayGranted(context: Context) = Settings.canDrawOverlays(context)
 
-    /** True while the edge bar's foreground overlay service is actually running. */
-    fun edgeServiceRunning() = EdgeBarService.connected
-
     /** Turns the edge bar on: needs the overlay permission, then starts the service. */
     fun startEdgeBar(context: Context) {
         if (Settings.canDrawOverlays(context)) EdgeBarService.start(context) else openOverlay(context)
@@ -42,9 +38,6 @@ object Permissions {
 
     fun openOverlay(context: Context) = open(context,
         Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri(context)), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
-
-    fun openWriteSettings(context: Context) = open(context,
-        Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, pkgUri(context)), Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS))
 
     fun openUsageAccess(context: Context) = open(context,
         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, pkgUri(context)), Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -63,11 +56,11 @@ object Permissions {
     fun frontSince(context: Context, since: Long): String? {
         val usm = context.getSystemService(UsageStatsManager::class.java) ?: return null
         val events = runCatching { usm.queryEvents(since, System.currentTimeMillis()) }.getOrNull() ?: return null
-        val e = android.app.usage.UsageEvents.Event()
+        val e = UsageEvents.Event()
         var front: String? = null
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
-            if (e.eventType == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED) front = e.packageName
+            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) front = e.packageName
         }
         return front
     }
@@ -92,19 +85,19 @@ object Permissions {
         val alive = HashMap<String, MutableSet<String>>()
         val lastResumed = HashMap<String, Long>()
         var sawDestroyed = false
-        val e = android.app.usage.UsageEvents.Event()
+        val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
             val pkg = e.packageName ?: continue
             if (pkg in homes) continue
             val cls = e.className ?: ""
             when (e.eventType) {
-                android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED -> {
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
                     alive.getOrPut(pkg) { HashSet() }.add(cls)
                     lastResumed[pkg] = e.timeStamp
                 }
-                android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED,
-                android.app.usage.UsageEvents.Event.ACTIVITY_STOPPED -> alive.getOrPut(pkg) { HashSet() }.add(cls)
+                UsageEvents.Event.ACTIVITY_PAUSED,
+                UsageEvents.Event.ACTIVITY_STOPPED -> alive.getOrPut(pkg) { HashSet() }.add(cls)
                 ACTIVITY_DESTROYED -> { sawDestroyed = true; alive[pkg]?.remove(cls) }
             }
         }

@@ -1,9 +1,12 @@
 package dev.coollauncher.data
 
-import dev.coollauncher.edge.EdgeSwitch
-import dev.coollauncher.edge.GameMode
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.Composable
+import androidx.core.content.edit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.coollauncher.edge.EdgeSwitch
+import dev.coollauncher.edge.GameMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,8 +15,6 @@ enum class DrawerMode(val label: String) { Groups("Groups"), AtoZ("A–Z") }
 
 /** What the home screen stands on: the living city, or your own wallpaper. */
 enum class Backdrop(val label: String) { City("City"), Wallpaper("My wallpaper") }
-
-
 
 /** Auto follows the phone's state (normal, critical battery or heat, night); the rest are fixed. */
 enum class Accent(val label: String) { Acid("Acid"), Ice("Ice"), Blood("Blood"), Auto("Auto") }
@@ -25,218 +26,130 @@ enum class EdgeHandle(val label: String) { Visible("Visible"), Subtle("Subtle"),
 /** How hard the unlock animation hits. Off skips it entirely. */
 enum class UnlockFx(val label: String) { Off("Off"), Subtle("Subtle"), Full("Full") }
 
-/** Small, synchronous settings store. Every value is exposed as a StateFlow for Compose. */
+/** One saved setting: read [value] anywhere, or [now] in Compose, and change it with [set]. */
+class Pref<T> internal constructor(initial: T, private val save: (T) -> Unit) {
+    private val state = MutableStateFlow(initial)
+    val flow: StateFlow<T> = state.asStateFlow()
+    val value: T get() = state.value
+
+    fun set(new: T) { state.value = new; save(new) }
+    fun update(change: (T) -> T) = set(change(value))
+
+    /** Changed from outside, by the Quick Settings tile. */
+    internal fun sync(new: T) { state.value = new }
+
+    @Composable fun now(): T = flow.collectAsStateWithLifecycle().value
+}
+
+/** Small, synchronous settings store. The edge bar service reads the same file by key, so keys never change. */
 class Prefs(context: Context) {
     private val sp: SharedPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
     init {
         // Settings of the retired Expressive look; nothing reads them any more.
         val old = listOf("look", "palette", "themed_icons", "clock_style_v2").filter(sp::contains)
-        if (old.isNotEmpty()) sp.edit().apply { old.forEach(::remove) }.apply()
+        if (old.isNotEmpty()) sp.edit { old.forEach(::remove) }
 
         // Up to 0.7.0 there were three choosable swipes, each under its own key.
         val oldSwipes = mapOf("swipe_left_pkg" to SwipeSlot.LeftTop, "swipe_left_bottom_pkg" to SwipeSlot.LeftBottom, "swipe_right_bottom_pkg" to SwipeSlot.RightBottom)
-        if (oldSwipes.keys.any(sp::contains)) sp.edit().apply {
+        if (oldSwipes.keys.any(sp::contains)) sp.edit {
             putString("swipe_apps", oldSwipes.mapNotNull { (key, slot) -> sp.getString(key, null)?.let { "${slot.name}=$it" } }.joinToString("\n"))
             oldSwipes.keys.forEach(::remove)
-        }.apply()
-    }
-
-    private inner class Pref<T>(initial: T, private val write: SharedPreferences.Editor.(T) -> Unit) {
-        private val flow = MutableStateFlow(initial)
-        val state: StateFlow<T> = flow.asStateFlow()
-        /** Changed from outside, by the Quick Settings tile. */
-        fun sync(value: T) { flow.value = value }
-        fun set(value: T) {
-            flow.value = value
-            sp.edit().apply { write(value) }.apply()
         }
     }
 
-    private fun <E : Enum<E>> enumPref(key: String, entries: List<E>, default: E) =
-        Pref(entries.getOrElse(sp.getInt(key, default.ordinal)) { default }) { putInt(key, it.ordinal) }
-
-    private fun boolPref(key: String, default: Boolean) =
-        Pref(sp.getBoolean(key, default)) { putBoolean(key, it) }
-
-    private fun stringSetPref(key: String) =
-        Pref(sp.getStringSet(key, emptySet())!!.toSet()) { putStringSet(key, it) }
+    private fun <T> pref(initial: T, write: SharedPreferences.Editor.(T) -> Unit) = Pref(initial) { v -> sp.edit { write(v) } }
+    private fun on(key: String, default: Boolean) = pref(sp.getBoolean(key, default)) { putBoolean(key, it) }
+    private fun text(key: String) = pref(sp.getString(key, "")!!) { putString(key, it) }
+    private fun packages(key: String) = pref(sp.getStringSet(key, emptySet())!!.toSet()) { putStringSet(key, it) }
+    private fun <E : Enum<E>> choice(key: String, entries: List<E>, default: E) =
+        pref(entries.getOrElse(sp.getInt(key, default.ordinal)) { default }) { putInt(key, it.ordinal) }
 
     /** "a=b" lines; keys and values never contain newlines or '='. */
-    private fun mapPref(key: String) = Pref(
-        sp.getString(key, "")!!.lineSequence().mapNotNull { line ->
-            val i = line.indexOf('=')
-            if (i <= 0) null else line.substring(0, i) to line.substring(i + 1)
-        }.toMap()
+    private fun map(key: String) = pref(
+        sp.getString(key, "")!!.lines().filter { it.indexOf('=') > 0 }.associate { it.substringBefore('=') to it.substringAfter('=') },
     ) { putString(key, it.entries.joinToString("\n") { (k, v) -> "$k=$v" }) }
 
-    private val backdropPref = enumPref("backdrop", Backdrop.entries, Backdrop.City)
-    val backdrop = backdropPref.state
-    fun setBackdrop(v: Backdrop) = backdropPref.set(v)
-
-    private val cityMotionPref = boolPref("city_motion", true)
+    // ---- Look ----
+    val backdrop = choice("backdrop", Backdrop.entries, Backdrop.City)
     /** Rain, traffic and other ambient motion in the city. Off keeps the picture still. */
-    val cityMotion = cityMotionPref.state
+    val cityMotion = on("city_motion", true)
     /** The hologram billboard over the city. */
-    private val adsPref = boolPref("city_ads", true)
-    val ads = adsPref.state
-    fun setAds(v: Boolean) = adsPref.set(v)
+    val ads = on("city_ads", true)
     /** The city shows the weather outside. Off, it makes its own, new every 15 minutes. */
-    private val realWeatherPref = boolPref("city_real_weather", false)
-    val realWeather = realWeatherPref.state
-    fun setRealWeather(v: Boolean) = realWeatherPref.set(v)
-    fun setCityMotion(v: Boolean) = cityMotionPref.set(v)
-
-
-    private val accentPref = enumPref("accent", Accent.entries, Accent.Auto)
-    val accent = accentPref.state
-    fun setAccent(v: Accent) = accentPref.set(v)
-
-    private val neonClockPref = enumPref("neon_clock", NeonClock.entries, NeonClock.Hud)
-    val neonClock = neonClockPref.state
-    fun setNeonClock(v: NeonClock) = neonClockPref.set(v)
-
-    private val quickhacksPref = boolPref("quickhacks", false)
+    val realWeather = on("city_real_weather", false)
+    val accent = choice("accent", Accent.entries, Accent.Auto)
+    val clock = choice("neon_clock", NeonClock.entries, NeonClock.Hud)
     /** Your home apps as signs hanging in the city. Off unless you turn it on. */
-    val quickhacks = quickhacksPref.state
-    fun setQuickhacks(v: Boolean) = quickhacksPref.set(v)
-
-    private val glyphIconsPref = boolPref("neon_glyph_icons", true)
+    val homeSigns = on("quickhacks", false)
     /** App icons as single-colour glyphs in hex badges. */
-    val glyphIcons = glyphIconsPref.state
-    fun setGlyphIcons(v: Boolean) = glyphIconsPref.set(v)
-
-    /** RAM purge: apps never stopped, and apps always force-stopped. */
-    private val purgeKeepPref = stringSetPref("purge_keep")
-    val purgeKeep = purgeKeepPref.state
-    private val purgeForcePref = stringSetPref("purge_force")
-    val purgeForce = purgeForcePref.state
-    /** 0 = default, 1 = never clear, 2 = always clear. */
-    fun setPurgeRule(pkg: String, rule: Int) {
-        purgeKeepPref.set(if (rule == 1) purgeKeep.value + pkg else purgeKeep.value - pkg)
-        purgeForcePref.set(if (rule == 2) purgeForce.value + pkg else purgeForce.value - pkg)
-    }
-
+    val glyphIcons = on("neon_glyph_icons", true)
+    val monoIcons = on("mono_icons", false)
     /** Weather place as "name|lat|lon", or empty. Picked by search, not GPS. */
-    private val weatherPlacePref = Pref(sp.getString("weather_place", "")!!) { putString("weather_place", it) }
-    val weatherPlace = weatherPlacePref.state
-    fun setWeatherPlace(v: String) = weatherPlacePref.set(v)
+    val weatherPlace = text("weather_place")
+    val hideNavBar = on("hide_nav_bar", false)
 
-    private val monoIcons = boolPref("mono_icons", false)
-    val monochromeIcons = monoIcons.state
-    fun setMonochromeIcons(v: Boolean) = monoIcons.set(v)
-
-    private val permIntro = boolPref("perm_intro_shown", false)
-    val permissionsIntroShown = permIntro.state
-    fun setPermissionsIntroShown() = permIntro.set(true)
-
-    private val hideNav = boolPref("hide_nav_bar", false)
-    val hideNavBar = hideNav.state
-    fun setHideNavBar(v: Boolean) = hideNav.set(v)
-
-    private val drawer = enumPref("drawer_mode", DrawerMode.entries, DrawerMode.Groups)
-    val drawerMode = drawer.state
-    fun setDrawerMode(v: DrawerMode) = drawer.set(v)
-
+    // ---- Apps ----
+    val drawerMode = choice("drawer_mode", DrawerMode.entries, DrawerMode.Groups)
     /** Package names hidden from the drawer. */
-    private val hidden = stringSetPref("hidden_packages")
-    val hiddenPackages = hidden.state
-    fun setHidden(pkg: String, hide: Boolean) =
-        hidden.set(if (hide) hidden.state.value + pkg else hidden.state.value - pkg)
-
-    /** Package name -> group name, set by hand. Wins over the automatic group. */
-    private val groupOverride = mapPref("group_overrides")
-    val groupOverrides = groupOverride.state
-    fun setGroupOverride(pkg: String, group: String) = groupOverride.set(groupOverride.state.value + (pkg to group))
-
-    /** Automatic group name -> the name the user gave it. */
-    private val renames = mapPref("group_renames")
-    val groupRenames = renames.state
-
-    fun renameGroup(from: String, to: String, autoNameOf: (String) -> String?) {
-        val auto = autoNameOf(from) ?: from
-        renames.set(renames.state.value + (auto to to))
-        groupOverride.set(groupOverride.state.value.mapValues { (_, g) -> if (g == from) to else g })
-    }
-
-    private val swipes = mapPref("swipe_apps")
+    val hiddenPackages = packages("hidden_packages")
+    val vaultLock = on("vault_lock", true)
+    val dots = on("notification_dots", true)
+    /** The drawer offers contact search once; after an answer it's only in settings. */
+    val contactsAsked = on("contacts_asked", false)
+    /** What EAT SOMETHING opens; empty until picked. */
+    val foodApp = text("food_app")
     /** Package per [SwipeSlot] name. A missing slot falls back, see LauncherViewModel.swipeApps. */
-    val swipePackages = swipes.state
-    fun setSwipePackage(slot: SwipeSlot, pkg: String?) =
-        swipes.set(if (pkg == null) swipes.state.value - slot.name else swipes.state.value + (slot.name to pkg))
+    val swipePackages = map("swipe_apps")
+    /** Package name -> group name, set by hand. Wins over the automatic group. */
+    val groupOverrides = map("group_overrides")
+    /** Automatic group name -> the name the user gave it. */
+    val groupRenames = map("group_renames")
+    /** RAM purge: apps never stopped, and apps always force-stopped. */
+    val purgeKeep = packages("purge_keep")
+    val purgeForce = packages("purge_force")
+    /** Null until the first run seeds sensible defaults. */
+    val favorites = pref(sp.getString(FAVORITES, null)?.split('\n')?.filter { it.isNotBlank() }) { putString(FAVORITES, it?.joinToString("\n")) }
 
-    private val edge = boolPref("edge_bar_enabled", true)
-    val edgeBarEnabled = edge.state
-    fun setEdgeBarEnabled(v: Boolean) { edge.set(v); paused.set(false) }
-
+    // ---- Edge bar, screen, games ----
+    val edgeBar = on(EdgeSwitch.ENABLED, true)
     /** Switched off from Quick Settings, so probably for a moment; home reminds you. */
-    private val paused = boolPref(EdgeSwitch.PAUSED, false)
-    val edgePaused = paused.state
+    val edgePaused = on(EdgeSwitch.PAUSED, false)
+    val edgeBackLeft = on("edge_back_left", true)
+    val edgeHandle = choice("edge_handle", EdgeHandle.entries, EdgeHandle.Subtle)
+    val unlockFx = choice("unlock_fx", UnlockFx.entries, UnlockFx.Full)
+    val doubleTapSleep = on("double_tap_sleep", true)
+    val gameMode = on("game_mode", true)
+    /** Apps switched on or off by hand as games; the rest follow Android's own games label. */
+    val gameOn = packages(GameMode.ON)
+    val gameOff = packages(GameMode.OFF)
+    val permissionsIntroShown = on("perm_intro_shown", false)
+
+    /** Preferences keep only a weak hold on this, so it needs a field. */
     private val outside = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
-        if (key == EdgeSwitch.ENABLED) edge.sync(p.getBoolean(key, true))
-        if (key == EdgeSwitch.PAUSED) paused.sync(p.getBoolean(key, false))
+        if (key == EdgeSwitch.ENABLED) edgeBar.sync(p.getBoolean(key, true))
+        if (key == EdgeSwitch.PAUSED) edgePaused.sync(p.getBoolean(key, false))
     }.also(sp::registerOnSharedPreferenceChangeListener)
 
-    private val vaultLockPref = boolPref("vault_lock", true)
-    val vaultLock = vaultLockPref.state
-    fun setVaultLock(v: Boolean) = vaultLockPref.set(v)
+    fun setEdgeBar(on: Boolean) { edgeBar.set(on); edgePaused.set(false) }
+    fun setHidden(pkg: String, hide: Boolean) = hiddenPackages.toggle(pkg, hide)
+    fun setGroupOverride(pkg: String, group: String) = groupOverrides.update { it + (pkg to group) }
+    fun setSwipePackage(slot: SwipeSlot, pkg: String?) = swipePackages.update { if (pkg == null) it - slot.name else it + (slot.name to pkg) }
+    fun setGame(pkg: String, on: Boolean) { gameOn.toggle(pkg, on); gameOff.toggle(pkg, !on) }
 
-    private val dotsPref = boolPref("notification_dots", true)
-    val dots = dotsPref.state
-    fun setDots(v: Boolean) = dotsPref.set(v)
+    /** 0 = default, 1 = never clear, 2 = always clear. */
+    fun setPurgeRule(pkg: String, rule: Int) { purgeKeep.toggle(pkg, rule == 1); purgeForce.toggle(pkg, rule == 2) }
+    fun setFavorites(keys: List<String>) = favorites.set(keys.distinct().take(MAX_FAVORITES))
 
-    /** The drawer offers contact search once; after an answer it's only in settings. */
-    private val contactsAskedPref = boolPref("contacts_asked", false)
-    val contactsAsked = contactsAskedPref.state
-    fun setContactsAsked() = contactsAskedPref.set(true)
-
-    /** What EAT SOMETHING opens; empty until picked. */
-    private val foodPref = Pref(sp.getString("food_app", "")!!) { putString("food_app", it) }
-    val foodApp = foodPref.state
-    fun setFoodApp(pkg: String) = foodPref.set(pkg)
-
-    private val backLeft = boolPref("edge_back_left", true)
-    val edgeBackLeft = backLeft.state
-    fun setEdgeBackLeft(v: Boolean) = backLeft.set(v)
-
-    private val edgeHandlePref = enumPref("edge_handle", EdgeHandle.entries, EdgeHandle.Subtle)
-    val edgeHandle = edgeHandlePref.state
-    fun setEdgeHandle(v: EdgeHandle) = edgeHandlePref.set(v)
-
-    private val unlockFxPref = enumPref("unlock_fx", UnlockFx.entries, UnlockFx.Full)
-    val unlockFx = unlockFxPref.state
-    fun setUnlockFx(v: UnlockFx) = unlockFxPref.set(v)
-
-    private val doubleTapSleepPref = boolPref("double_tap_sleep", true)
-    val doubleTapSleep = doubleTapSleepPref.state
-    fun setDoubleTapSleep(v: Boolean) = doubleTapSleepPref.set(v)
-
-    private val gameModePref = boolPref("game_mode", true)
-    val gameMode = gameModePref.state
-    fun setGameMode(v: Boolean) = gameModePref.set(v)
-
-    /** Apps switched on or off by hand as games; the rest follow Android's own games label. */
-    private val gameOnPref = stringSetPref(GameMode.ON)
-    val gameOn = gameOnPref.state
-    private val gameOffPref = stringSetPref(GameMode.OFF)
-    val gameOff = gameOffPref.state
-    fun setGame(pkg: String, on: Boolean) {
-        gameOnPref.set(if (on) gameOn.value + pkg else gameOn.value - pkg)
-        gameOffPref.set(if (on) gameOff.value - pkg else gameOff.value + pkg)
+    fun renameGroup(from: String, to: String, autoNameOf: (String) -> String?) {
+        groupRenames.update { it + ((autoNameOf(from) ?: from) to to) }
+        groupOverrides.update { it.mapValues { (_, g) -> if (g == from) to else g } }
     }
 
-    /** null until the first run seeds sensible defaults. */
-    private val favs = Pref(
-        sp.getString(KEY_FAVORITES, null)?.split('\n')?.filter { it.isNotBlank() }
-    ) { putString(KEY_FAVORITES, it?.joinToString("\n")) }
-    val favorites = favs.state
-    fun setFavorites(keys: List<String>) = favs.set(keys.distinct().take(MAX_FAVORITES))
+    private fun Pref<Set<String>>.toggle(pkg: String, on: Boolean) = update { if (on) it + pkg else it - pkg }
 
-    companion object {
+    private companion object {
         const val MAX_FAVORITES = 10
-        private const val KEY_FAVORITES = "favorites"
-
-        /** The edge bar service runs separately from the activity, so it reads the same file. */
-        fun read(context: Context) = Prefs(context.applicationContext)
+        const val FAVORITES = "favorites"
     }
 }

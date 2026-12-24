@@ -8,6 +8,13 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.IBinder
 import android.os.Process
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
@@ -73,7 +80,7 @@ object ShizukuTasks {
         // the standard one is (int maxNum, int flags, int userId).
         val method = tm.javaClass.methods
             .filter { it.name == "getRecentTasks" && it.parameterTypes.all { p -> p == Int::class.javaPrimitiveType } }
-            .minByOrNull { kotlin.math.abs(it.parameterCount - 3) }
+            .minByOrNull { abs(it.parameterCount - 3) }
             ?: error("getRecentTasks not found")
         // 0x0002 = RECENT_IGNORE_UNAVAILABLE
         val args: Array<Any> = when (method.parameterCount) {
@@ -115,7 +122,7 @@ object ShizukuTasks {
         tm.javaClass.getMethod("removeTask", Int::class.java).invoke(tm, taskId) as? Boolean ?: false
     }.getOrDefault(false)
 
-    private val shellPool = java.util.concurrent.Executors.newCachedThreadPool()
+    private val shellPool = Executors.newCachedThreadPool()
 
     /**
      * Runs a shell command with Shizuku's rights. Returns its output, or null if it failed or
@@ -132,7 +139,7 @@ object ShizukuTasks {
             val out = p.inputStream.bufferedReader().use { it.readText() }
             if (p.waitFor() == 0) out.trim() else null
         }
-        return runCatching { job.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        return runCatching { job.get(timeoutMs, TimeUnit.MILLISECONDS) }
             .getOrElse { job.cancel(true); runCatching { proc?.destroy() }; null }
     }
 
@@ -159,13 +166,13 @@ object ShizukuTasks {
         val ok = runCatching {
             val im = inputManager()
             val inject = im.javaClass.methods.first { it.name == "injectInputEvent" && it.parameterTypes.size == 2 }
-            val now = android.os.SystemClock.uptimeMillis()
-            for (action in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
-                val ev = android.view.KeyEvent(
+            val now = SystemClock.uptimeMillis()
+            for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                val ev = KeyEvent(
                     now, now, action, code, 0, 0,
-                    android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
-                    android.view.KeyEvent.FLAG_FROM_SYSTEM or android.view.KeyEvent.FLAG_VIRTUAL_HARD_KEY,
-                    android.view.InputDevice.SOURCE_KEYBOARD,
+                    KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                    KeyEvent.FLAG_FROM_SYSTEM or KeyEvent.FLAG_VIRTUAL_HARD_KEY,
+                    InputDevice.SOURCE_KEYBOARD,
                 )
                 val sent = inject.invoke(im, ev, 0) as? Boolean ?: true // 0 = async
                 if (!sent) error("injectInputEvent refused key $code")

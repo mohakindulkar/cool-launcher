@@ -2,6 +2,7 @@ package dev.coollauncher.edge
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import dev.coollauncher.ui.neon.City
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -29,7 +30,7 @@ object GameMode {
     internal fun set(on: Boolean, pkg: String?) {
         game = if (on) pkg else null
         _active.value = on // first, so nothing being painted right now is kept
-        if (on) { dev.coollauncher.ui.neon.City.release(); dev.coollauncher.ui.neon.Glyphs.clear() }
+        if (on) City.release()
     }
 
     /** Preference keys: packages switched on or off as games by hand. */

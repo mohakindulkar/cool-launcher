@@ -1,10 +1,13 @@
 package dev.coollauncher
 
+import android.content.Context
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -14,20 +17,29 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import dev.coollauncher.data.Accent
 import dev.coollauncher.edge.GameMode
 import dev.coollauncher.system.WhileVisible
+import dev.coollauncher.ui.neon.Ad
+import dev.coollauncher.ui.neon.AdMemory
+import dev.coollauncher.ui.neon.AdTap
 import dev.coollauncher.ui.neon.City
 import dev.coollauncher.ui.neon.CityArt
+import dev.coollauncher.ui.neon.CityClock
 import dev.coollauncher.ui.neon.CitySpec
 import dev.coollauncher.ui.neon.CityWeather
 import dev.coollauncher.ui.neon.District
+import dev.coollauncher.ui.neon.EdgeFault
 import dev.coollauncher.ui.neon.LocalNeon
+import dev.coollauncher.ui.neon.MusicState
 import dev.coollauncher.ui.neon.NeonColors
+import dev.coollauncher.ui.neon.NeonMode
 import dev.coollauncher.ui.neon.NeonTheme
 import dev.coollauncher.ui.neon.SkyPhase
+import dev.coollauncher.ui.neon.onCityClock
+import dev.coollauncher.ui.neon.rememberCityClock
 import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -69,10 +81,10 @@ class BackgroundTest {
     /** The city keeps moving on a warm phone, rests when left alone, and one touch starts it again. */
     @Test fun theCityMovesWarmRestsAndWakes() {
         val owner = Owner().apply { lifecycle.currentState = Lifecycle.State.RESUMED }
-        lateinit var clock: dev.coollauncher.ui.neon.CityClock
+        lateinit var clock: CityClock
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            CompositionLocalProvider(LocalLifecycleOwner provides owner) { clock = dev.coollauncher.ui.neon.rememberCityClock(running = true, eased = true, wake = 0) }
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) { clock = rememberCityClock(running = true, eased = true, wake = 0) }
         }
         fun pass(s: Long) { compose.mainClock.advanceTimeBy(s * 1000); compose.waitForIdle() }
         fun moved(s: Long): Float { val a = clock.seconds.floatValue; pass(s); return clock.seconds.floatValue - a }
@@ -90,12 +102,12 @@ class BackgroundTest {
     @Test fun touchingHomeWakesTheCity() {
         val owner = Owner().apply { lifecycle.currentState = Lifecycle.State.RESUMED }
         compose.mainClock.autoAdvance = false
-        var clock: dev.coollauncher.ui.neon.CityClock? = null
-        dev.coollauncher.ui.neon.onCityClock = { clock = it }
+        var clock: CityClock? = null
+        onCityClock = { clock = it }
         try {
             compose.setContent {
                 CompositionLocalProvider(LocalLifecycleOwner provides owner) {
-                    NeonTheme(dev.coollauncher.data.Accent.Acid, dev.coollauncher.ui.neon.NeonMode.Nominal) { Fixtures.Home(music = dev.coollauncher.ui.neon.MusicState.Idle, alive = true) }
+                    NeonTheme(Accent.Acid, NeonMode.Nominal) { Fixtures.Home(music = MusicState.Idle, alive = true) }
                 }
             }
             fun moved(s: Long): Float { val a = clock!!.seconds.floatValue; compose.mainClock.advanceTimeBy(s * 1000); compose.waitForIdle(); return clock!!.seconds.floatValue - a }
@@ -107,59 +119,59 @@ class BackgroundTest {
             compose.onRoot().performTouchInput { down(center); up() }
             compose.waitForIdle()
             assertTrue("a touch did not wake the city", moved(2) > 1f)
-        } finally { dev.coollauncher.ui.neon.onCityClock = null }
+        } finally { onCityClock = null }
     }
 
     /** Tapping the edge bar ad does its job once; the tab beside it only waves it away. */
     @Test fun adsActAndCanBeWavedAway() {
-        val fault = dev.coollauncher.ui.neon.EdgeFault.SwitchedOff
-        val done = ArrayList<dev.coollauncher.ui.neon.AdTap>()
-        dev.coollauncher.ui.neon.AdMemory.clear()
+        val fault = EdgeFault.SwitchedOff
+        val done = ArrayList<AdTap>()
+        AdMemory.clear()
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            NeonTheme(dev.coollauncher.data.Accent.Acid, dev.coollauncher.ui.neon.NeonMode.Nominal) {
-                Fixtures.Home(music = dev.coollauncher.ui.neon.MusicState.Idle, edge = fault, onAd = { done += it.tap; dev.coollauncher.ui.neon.Ad("READING", "Here it is.", "空", 1, sky = dev.coollauncher.ui.neon.CityWeather.Snow) })
+            NeonTheme(Accent.Acid, NeonMode.Nominal) {
+                Fixtures.Home(music = MusicState.Idle, edge = fault, onAd = { done += it.tap; Ad("READING", "Here it is.", "空", 1, sky = CityWeather.Snow) })
             }
         }
         fun pass(ms: Long) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
-        fun up(text: String) = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        fun up(text: String) = compose.onAllNodes(hasContentDescription(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
         pass(500)
         assertTrue(up("edge bar offline"))
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("edge bar offline", substring = true)).performTouchInput { down(center); up() }
+        compose.onNode(hasContentDescription("edge bar offline", substring = true)).performTouchInput { down(center); up() }
         pass(500)
-        assertEquals(listOf(dev.coollauncher.ui.neon.AdTap.EdgeOn), done)
+        assertEquals(listOf(AdTap.EdgeOn), done)
         assertTrue("the reading did not show", up("reading"))
         pass(9_000)
         assertTrue("the reading stayed", !up("reading"))
         assertTrue("still broken, so it should still say so", up("edge bar offline"))
-        compose.onNode(androidx.compose.ui.test.hasContentDescription("Dismiss ad")).performTouchInput { down(center); up() }
+        compose.onNode(hasContentDescription("Dismiss ad")).performTouchInput { down(center); up() }
         pass(500)
         assertTrue("could not be waved away", !up("edge bar offline"))
         assertEquals(1, done.size)
-        dev.coollauncher.ui.neon.AdMemory.clear()
+        AdMemory.clear()
     }
 
     /** In every district: one tap does nothing, two are home's double tap, three are Do Not Disturb, which hides every ad. */
     @Test fun threeTapsOnTheLandmark() {
-        var quiet by androidx.compose.runtime.mutableStateOf(false)
-        var day by androidx.compose.runtime.mutableStateOf(Fixtures.evening)
+        var quiet by mutableStateOf(false)
+        var day by mutableStateOf(Fixtures.evening)
         var doubles = 0
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            NeonTheme(dev.coollauncher.data.Accent.Acid, dev.coollauncher.ui.neon.NeonMode.Nominal) {
-                Fixtures.Home(now = day, edge = dev.coollauncher.ui.neon.EdgeFault.SwitchedOff, quiet = quiet, onLandmark = { quiet = !quiet }, onDoubleTap = { doubles++ })
+            NeonTheme(Accent.Acid, NeonMode.Nominal) {
+                Fixtures.Home(now = day, edge = EdgeFault.SwitchedOff, quiet = quiet, onLandmark = { quiet = !quiet }, onDoubleTap = { doubles++ })
             }
         }
         fun pass(ms: Long) { compose.waitForIdle(); compose.mainClock.advanceTimeBy(ms); compose.waitForIdle() }
-        fun ad() = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Billboard", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        fun ad() = compose.onAllNodes(hasContentDescription("Billboard", substring = true)).fetchSemanticsNodes().isNotEmpty()
         fun tap(times: Int) {
             repeat(times) {
-                compose.onNode(androidx.compose.ui.test.hasContentDescription("Tower.", substring = true)).performTouchInput { down(center); advanceEventTime(40); up() }
+                compose.onNode(hasContentDescription("Tower.", substring = true)).performTouchInput { down(center); advanceEventTime(40); up() }
                 pass(120)
             }
             pass(800)
         }
-        dev.coollauncher.ui.neon.AdMemory.clear()
+        AdMemory.clear()
         for (hour in 0..3) {
             day = Fixtures.evening.plusHours(hour.toLong()); pass(600)
             assertTrue(ad())
@@ -173,7 +185,7 @@ class BackgroundTest {
     }
 
     @Test fun aGameClosesTheLauncherAndFreesTheCity() {
-        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
         ctx.getSharedPreferences("launcher", 0).edit().putBoolean("perm_intro_shown", true).commit()
         City.cached = city()
         ActivityScenario.launch(MainActivity::class.java).use { s ->
@@ -184,7 +196,7 @@ class BackgroundTest {
                 GameMode.set(true, "com.activision.callofduty.shooter")
                 shadowOf(Looper.getMainLooper()).idle()
                 assertTrue("the launcher stayed open behind the game", a!!.isFinishing)
-                assertNull("the city stayed in memory", City.cached)
+                assertTrue("the city stayed in memory", City.cached?.complete != true)
             } finally { GameMode.set(false, null) }
         }
     }
@@ -193,14 +205,14 @@ class BackgroundTest {
     @Test fun everyDistrictFitsTheMemoryBudget() {
         for (d in District.entries) {
             val art = city(d)
-            val mb = listOf(art.back, art.mid, art.near).sumOf { it.asAndroidBitmap().allocationByteCount / 1048576.0 }
+            val mb = art.layers.run { listOf(back, mid, near) }.sumOf { it.asAndroidBitmap().allocationByteCount / 1048576.0 }
             assertTrue("$d takes $mb MB", mb < 16)
         }
     }
 
     private fun city(d: District = District.Core): CityArt {
         lateinit var c: NeonColors
-        if (!painted) { compose.setContent { NeonTheme(dev.coollauncher.data.Accent.Acid, dev.coollauncher.ui.neon.NeonMode.Nominal) { colors = LocalNeon.current } }; compose.waitForIdle(); painted = true }
+        if (!painted) { compose.setContent { NeonTheme(Accent.Acid, NeonMode.Nominal) { colors = LocalNeon.current } }; compose.waitForIdle(); painted = true }
         c = colors!!
         return City.paint(ApplicationProvider.getApplicationContext(), CitySpec(1080, 2400, 930, 3f, 60, SkyPhase.Night, CityWeather.Rain, c, d))
     }

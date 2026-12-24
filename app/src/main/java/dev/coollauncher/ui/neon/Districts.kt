@@ -1,10 +1,13 @@
 package dev.coollauncher.ui.neon
 
+import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -13,9 +16,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import java.time.LocalDateTime
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /** Four parts of the city. The view moves to another one every hour. */
@@ -63,7 +68,6 @@ internal fun Painter.paintNear(g: Canvas) {
 // ---------------------------------------------------------------- shared pieces
 
 private val Painter.face get() = lerp(sky.ink, weathered(sky.mid), 0.34f)
-private val Painter.nearFace get() = lerp(sky.ink, weathered(sky.mid), 0.10f)
 /** How lit anything mains-powered is: signs and lamps fail with the battery. */
 private val Painter.mains get() = if (s.battery < 10) 0.25f else sky.bright
 
@@ -468,7 +472,7 @@ private fun Painter.lanternMid(g: Canvas): Rect {
         // Paper windows either side of the column.
         for (sideOf in listOf(-1f, 1f)) for (q in 0..1) {
             val wx = px + sideOf * (13 + q * 9.5f) * d
-            if (kotlin.math.abs(wx - px) < half * 0.70f) box(g, wx - 3 * d, y + 14 * d, wx + 3 * d, y + rise - 3 * d, if (power > hash(k * 5 + q + (if (sideOf > 0) 40 else 60)) * 0.95f) lerp(sky.ink, Color(0xFFFFB45E), 0.80f * sky.bright) else lerp(wall, Color.Black, 0.3f))
+            if (abs(wx - px) < half * 0.70f) box(g, wx - 3 * d, y + 14 * d, wx + 3 * d, y + rise - 3 * d, if (power > hash(k * 5 + q + (if (sideOf > 0) 40 else 60)) * 0.95f) lerp(sky.ink, Color(0xFFFFB45E), 0.80f * sky.bright) else lerp(wall, Color.Black, 0.3f))
         }
         roof(g, px, y + 9 * d, half * 1.22f, 15 * d, tile, c.sign(if (k % 2 == 0) 8 else 0))
     }
@@ -521,7 +525,7 @@ private fun Painter.cherry(g: Canvas, x: Float, y: Float, r: Float, seed: Int) {
     for ((tone, n, lift) in listOf(Triple(Color(0xFF8E2F62), 70, 0.10f), Triple(Color(0xFFE76BA4), 120, 0f), Triple(Color(0xFFFFC2DC), 90, -0.14f))) {
         repeat(n) {
             val a = rnd.nextFloat() * 6.283f
-            val q = kotlin.math.sqrt(rnd.nextFloat())
+            val q = sqrt(rnd.nextFloat())
             // Three clouds of blossom rather than one ball.
             val lobe = rnd.nextInt(3)
             val ox = listOf(-0.52f, 0.50f, 0.02f)[lobe]
@@ -538,13 +542,13 @@ private fun Painter.cherry(g: Canvas, x: Float, y: Float, r: Float, seed: Int) {
  * Snow lying on every ledge: the layer's own outline in white, with the same outline knocked out a
  * few pixels lower. It finds the roofs, wires and gate beams by itself, whatever the district.
  */
-internal fun Painter.settleSnow(layer: android.graphics.Bitmap, floor: Int, deep: Float) {
+internal fun Painter.settleSnow(layer: Bitmap, floor: Int, deep: Float) {
     val end = minOf(floor, layer.height)
-    val cap = android.graphics.Bitmap.createBitmap(layer.width, end, android.graphics.Bitmap.Config.ARGB_8888)
+    val cap = Bitmap.createBitmap(layer.width, end, Bitmap.Config.ARGB_8888)
     val g = Canvas(cap)
     g.drawBitmap(layer, 0f, 0f, null)
-    g.drawColor(lerp(sky.ink, Color(0xFFE6F0FF), 0.18f + 0.64f * sky.bright).toArgb(), android.graphics.PorterDuff.Mode.SRC_ATOP)
-    g.drawBitmap(layer, 0f, deep * d, Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT) })
+    g.drawColor(lerp(sky.ink, Color(0xFFE6F0FF), 0.18f + 0.64f * sky.bright).toArgb(), PorterDuff.Mode.SRC_ATOP)
+    g.drawBitmap(layer, 0f, deep * d, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
     Canvas(layer).drawBitmap(cap, 0f, 0f, null)
     cap.recycle()
 }

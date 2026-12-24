@@ -35,7 +35,7 @@ interface HomeSwipeHandler {
 fun Modifier.homeSwipes(
     enabled: State<Boolean>,
     ledger: LongPressLedger,
-    handler: State<HomeSwipeHandler>,
+    handler: HomeSwipeHandler,
 ): Modifier = pointerInput(Unit) {
     val slop = viewConfiguration.touchSlop
     awaitEachGesture {
@@ -58,8 +58,8 @@ fun Modifier.homeSwipes(
                 ended = true
                 val v = tracker.calculateVelocity()
                 when (axis) {
-                    1 -> { handler.value.onVerticalEnd(total.y - lockAt.y, v.y); change.consume() }
-                    2 -> { handler.value.onHorizontalEnd(total.x - lockAt.x, v.x); change.consume() }
+                    1 -> { handler.onVerticalEnd(total.y - lockAt.y, v.y); change.consume() }
+                    2 -> { handler.onHorizontalEnd(total.x - lockAt.x, v.x); change.consume() }
                 }
                 break
             }
@@ -69,19 +69,19 @@ fun Modifier.homeSwipes(
                 axis = if (vertical) 1 else 2
                 // Measure from the slop point, so the drawer doesn't jump.
                 lockAt = if (axis == 1) Offset(0f, if (total.y > 0) slop else -slop) else Offset(if (total.x > 0) slop else -slop, 0f)
-                if (axis == 2) handler.value.onHorizontalStart(down.position.y)
+                if (axis == 2) handler.onHorizontalStart(down.position.y)
             }
             when (axis) {
-                1 -> { handler.value.onVerticalDrag(total.y - lockAt.y); change.consume() }
-                2 -> { handler.value.onHorizontalDrag(total.x - lockAt.x); change.consume() }
+                1 -> { handler.onVerticalDrag(total.y - lockAt.y); change.consume() }
+                2 -> { handler.onHorizontalDrag(total.x - lockAt.x); change.consume() }
             }
         }
         } finally {
             // Cancelled mid-swipe (another window took the touch, a second finger...):
             // still finish, so the drawer or side reveal never stays half-way.
             if (!ended) when (axis) {
-                1 -> handler.value.onVerticalEnd(last.y - lockAt.y, 0f)
-                2 -> handler.value.onHorizontalEnd(last.x - lockAt.x, 0f)
+                1 -> handler.onVerticalEnd(last.y - lockAt.y, 0f)
+                2 -> handler.onHorizontalEnd(last.x - lockAt.x, 0f)
             }
         }
     }

@@ -7,16 +7,16 @@ import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.provider.Settings
 import dev.coollauncher.BuildConfig
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 
 data class Release(val version: String, val notes: String, val apkUrl: String, val sizeBytes: Long)
 

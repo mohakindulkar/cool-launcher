@@ -1,11 +1,12 @@
 {
-  "versionCode": 39,
-  "versionName": "0.7.7",
-  "sizeBytes": 3130205,
-  "notes": "Tap the tower three times for Do Not Disturb",
+  "versionCode": 40,
+  "versionName": "0.7.8",
+  "sizeBytes": 2944540,
+  "notes": "Same launcher, much lighter: every feature kept, far less memory",
   "changes": [
-    "Three taps on the tallest building in any district turn Do Not Disturb on, three more turn it off",
-    "A red crossed-out ring lights up on the tower while it is on",
-    "No holograms during Do Not Disturb, however you turned it on"
+    "Uses about a third less memory with a full app drawer",
+    "Hands its graphics memory back behind other apps and games",
+    "Less work per frame while you pull the drawer",
+    "Android's back key and gesture close the drawer and settings"
   ]
 }

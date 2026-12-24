@@ -51,6 +51,7 @@ import dev.coollauncher.ui.components.LocalWaiting
 import dev.coollauncher.ui.components.NativeIcon
 import dev.coollauncher.ui.components.id
 import dev.coollauncher.ui.components.waitingDot
+import dev.coollauncher.ui.neon.LocalNeon
 import dev.coollauncher.ui.neon.chamfer
 
 /** Hidden apps: opened by long-pressing empty space in the drawer. */
@@ -89,7 +90,7 @@ fun HiddenAppsSheet(apps: List<AppInfo>, onLaunch: (AppInfo) -> Unit, onUnhide: 
                                     .padding(vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                NativeIcon(app, false, Modifier.size(56.dp).waitingDot(app.id in LocalWaiting.current, dev.coollauncher.ui.neon.LocalNeon.current.accent, dev.coollauncher.ui.neon.LocalNeon.current.panelHi))
+                                NativeIcon(app, false, Modifier.size(56.dp).waitingDot(app.id in LocalWaiting.current, LocalNeon.current.accent, LocalNeon.current.panelHi))
                                 Spacer(Modifier.height(6.dp))
                                 Text(app.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             }

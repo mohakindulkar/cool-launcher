@@ -49,7 +49,8 @@ class NowPlayingRepository(private val context: Context) {
     private var current: MediaController? = null
     private var started = false
 
-    private var lastArtSource: Bitmap? = null
+    /** A few pixels of the picture [lastArt] was made from; the picture itself can be several MB. */
+    private var lastArtPrint: List<Int>? = null
     private var lastArt: ImageBitmap? = null
 
     private val callback = object : MediaController.Callback() {
@@ -157,14 +158,16 @@ class NowPlayingRepository(private val context: Context) {
             ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
             ?: return null
-        if (src === lastArtSource) return lastArt
+        // Players hand over a new copy of the same cover on every play and pause.
+        val print = runCatching { List(16) { src.getPixel(src.width * (it % 4 * 2 + 1) / 8, src.height * (it / 4 * 2 + 1) / 8) } + src.width }.getOrNull()
+        if (print != null && print == lastArtPrint) return lastArt
         val scaled = if (src.width > ART_PX || src.height > ART_PX) {
             Bitmap.createScaledBitmap(src, ART_PX, ART_PX * src.height / src.width.coerceAtLeast(1), true)
         } else src
-        lastArtSource = src
+        lastArtPrint = print
         lastArt = scaled.asImageBitmap()
         return lastArt
     }
 
-    companion object { private const val ART_PX = 320 }
+    companion object { private const val ART_PX = 200 }
 }

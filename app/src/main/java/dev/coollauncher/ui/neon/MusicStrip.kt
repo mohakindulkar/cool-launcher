@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -193,7 +194,7 @@ private fun Seek(now: NowPlaying, onSeek: (Long) -> Unit) {
             val s = 4.dp.toPx()
             drawPath(Path().apply { moveTo(x - s + 2, y + hh); lineTo(x + 2, y - hh); lineTo(x + s + 2, y - hh); lineTo(x + 2, y + hh); close() }, c.text)
         }
-        Text(formatTime(now.durationMs), style = NeonType.readout, color = c.dim, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(44.dp))
+        Text(formatTime(now.durationMs), style = NeonType.readout, color = c.dim, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
     }
 }
 

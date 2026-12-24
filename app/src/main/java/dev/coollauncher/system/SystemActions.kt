@@ -2,16 +2,28 @@ package dev.coollauncher.system
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.app.SearchManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.Settings
+import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
+import dev.coollauncher.edge.EdgeBarService
 import dev.coollauncher.media.MediaListenerService
 
 object SystemActions {
@@ -22,20 +34,20 @@ object SystemActions {
      * back, and the edge bar starts again when the home screen shows.
      */
     fun restartLauncher(context: Context) {
-        dev.coollauncher.edge.EdgeBarService.stop(context)
+        EdgeBarService.stop(context)
         val home = Intent(context, dev.coollauncher.MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        val pending = android.app.PendingIntent.getActivity(
+        val pending = PendingIntent.getActivity(
             context, 7, home,
-            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_CANCEL_CURRENT,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
         )
         runCatching {
-            context.getSystemService(android.app.AlarmManager::class.java)
-                .set(android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 400, pending)
+            context.getSystemService(AlarmManager::class.java)
+                .set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 400, pending)
         }
         runCatching { context.startActivity(home) }
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            android.os.Process.killProcess(android.os.Process.myPid())
+        Handler(Looper.getMainLooper()).postDelayed({
+            Process.killProcess(Process.myPid())
         }, 250)
     }
 
@@ -91,14 +103,14 @@ object SystemActions {
     }
 
     fun searchWeb(context: Context, query: String) {
-        if (!start(context, Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, query)))
+        if (!start(context, Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)))
             start(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}")))
     }
 
     fun copy(context: Context, text: String) {
-        context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Answer", text))
+        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Answer", text))
         // Android 13 and up show their own "copied" note.
-        if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(context, "Copied $text", android.widget.Toast.LENGTH_SHORT).show()
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied $text", Toast.LENGTH_SHORT).show()
     }
 
     fun start(context: Context, intent: Intent): Boolean = try {

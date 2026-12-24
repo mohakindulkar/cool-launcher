@@ -1,8 +1,11 @@
 package dev.coollauncher
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -10,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -19,6 +23,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -27,6 +32,14 @@ import dev.coollauncher.edge.EdgePanel
 import dev.coollauncher.edge.EdgeUiState
 import dev.coollauncher.edge.NeonBack
 import dev.coollauncher.edge.NeonRail
+import dev.coollauncher.system.Air
+import dev.coollauncher.system.Forecast
+import dev.coollauncher.ui.neon.AdTap
+import dev.coollauncher.ui.neon.Brand
+import dev.coollauncher.ui.neon.CityWeather
+import dev.coollauncher.ui.neon.District
+import dev.coollauncher.ui.neon.EdgeFault
+import dev.coollauncher.ui.neon.HoloCache
 import dev.coollauncher.ui.neon.LocalNeon
 import dev.coollauncher.ui.neon.MusicState
 import dev.coollauncher.ui.neon.NeonSwipeReveal
@@ -34,10 +47,15 @@ import dev.coollauncher.ui.neon.PowerOffFx
 import dev.coollauncher.ui.neon.TargetLock
 import dev.coollauncher.ui.neon.UnlockFxFrame
 import dev.coollauncher.ui.neon.UnlockFxKind
+import dev.coollauncher.ui.neon.adsFor
+import dev.coollauncher.ui.neon.airAd
 import dev.coollauncher.ui.neon.drawHolo
+import dev.coollauncher.ui.neon.forecastAd
 import dev.coollauncher.ui.neon.neonTear
 import dev.coollauncher.ui.neon.powerOffScale
-import androidx.compose.ui.test.junit4.createComposeRule
+import dev.coollauncher.ui.neon.rememberHolo
+import dev.coollauncher.ui.neon.screenTimeAd
+import java.time.LocalDateTime
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,7 +72,7 @@ class FxScreenshotTest {
     private fun rail(left: Boolean, hint: String? = null) = EdgeUiState().apply {
         anchorY = 1300f
         items = listOf(EdgeItem("Home", null, null, null)) +
-            listOf("Spotify", "WhatsApp", "Stage Z-Tune", "Chrome", "Instagram").map { EdgeItem(it, Fixtures.nativeIcon(it).asImageBitmap(), null, it) }
+            listOf("Spotify", "WhatsApp", "Stage Z-Tune", "Chrome", "Instagram").map { EdgeItem(it, Fixtures.glyph(it.take(1)).asImageBitmap(), null, it) }
         selected = 2; active = true; usingShizuku = true; railFromLeft = left; this.hint = hint
     }
     @Test fun edgeRail() = compose.shoot("edge_rail") { Box(Modifier.fillMaxSize()) { NeonRail(rail(false), 1f) } }
@@ -66,7 +84,7 @@ class FxScreenshotTest {
     private fun reveal(p: Float, fromLeft: Boolean, name: String) = compose.shoot(name) {
         Box(Modifier.fillMaxSize()) {
             Fixtures.Home(music = MusicState.Idle, shift = if (fromLeft) p else -p)
-            NeonSwipeReveal(p, fromLeft, 1500f, if (fromLeft) "Google" else "Stage Z-Tune", Fixtures.nativeIcon("Z").asImageBitmap(), Icons.Rounded.RocketLaunch, band = 1)
+            NeonSwipeReveal({ p }, fromLeft, 1500f, if (fromLeft) "Google" else "Stage Z-Tune", Fixtures.nativeIcon("Z").asImageBitmap(), Icons.Rounded.RocketLaunch, band = 1)
         }
     }
     @Test fun revealHalf() = reveal(0.55f, true, "side_half")
@@ -96,13 +114,13 @@ class FxScreenshotTest {
     @Test fun powerOffSqueeze() = powerOff(0.3f, "poweroff_squeeze")
     @Test fun powerOffDot() = powerOff(0.68f, "poweroff_dot")
 
-    @Test fun tear() = compose.shoot("drawer_tear") { Box(Modifier.fillMaxSize().neonTear(0.7f, LocalNeon.current)) { Fixtures.Home(music = MusicState.Idle) } }
+    @Test fun tear() = compose.shoot("drawer_tear") { Box(Modifier.fillMaxSize().neonTear(LocalNeon.current) { 0.7f }) { Fixtures.Home(music = MusicState.Idle) } }
 
     @Test fun appIcon() {
         compose.setContent {
-            androidx.compose.foundation.layout.Row(
+            Row(
                 Modifier.background(Color(0xFF2A2A2A)).padding(24.dp),
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(24.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 for (shape in listOf(CircleShape, RoundedCornerShape(30.dp))) {
                     Box(Modifier.size(160.dp).clip(shape)) {
@@ -121,19 +139,19 @@ class FxScreenshotTest {
                 }
             }
         }
-        compose.onRoot().captureRoboImage("../screenshots/app_icon.png")
+        compose.onRoot().captureRoboImage("$SHOTS/app_icon.png")
     }
 
 
     /** One ad per advertiser, side by side. */
     @Test fun billboards() = compose.shoot("ads") {
-        val c = dev.coollauncher.ui.neon.LocalNeon.current
+        val c = LocalNeon.current
         val w = 740f
-        val now = java.time.LocalDateTime.of(2026, 12, 25, 19, 0)
-        val all = dev.coollauncher.ui.neon.CityWeather.entries.flatMap { dev.coollauncher.ui.neon.adsFor(Fixtures.phone.copy(battery = 78), it, 24, now, dev.coollauncher.ui.neon.District.Lantern, "Intervals") }
-        val arts = dev.coollauncher.ui.neon.Brand.entries.map { b -> dev.coollauncher.ui.neon.rememberHolo(all.first { it.brand == b }, w)!! }
-        val caches = arts.map { val l = androidx.compose.ui.graphics.rememberGraphicsLayer(); androidx.compose.runtime.remember(l) { dev.coollauncher.ui.neon.HoloCache(l) } }
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val now = LocalDateTime.of(2026, 12, 25, 19, 0)
+        val all = CityWeather.entries.flatMap { adsFor(Fixtures.phone.copy(battery = 78), it, 24, now, District.Lantern, "Intervals") }
+        val arts = Brand.entries.map { b -> rememberHolo(all.first { it.brand == b }, w)!! }
+        val caches = arts.map { val l = androidx.compose.ui.graphics.rememberGraphicsLayer(); remember(l) { HoloCache(l) } }
+        Canvas(Modifier.fillMaxSize()) {
             drawRect(c.bg)
             var y = 20f
             arts.forEachIndexed { i, a -> drawHolo(a, Rect(120f, y, 120f + w, y + a.height), c, 0f, 0f, 1f, caches[i]); y += a.height + 22f }
@@ -142,17 +160,17 @@ class FxScreenshotTest {
 
     /** What tapped holograms turn into, and the ones that only show when something is wrong. */
     @Test fun readings() = compose.shoot("ads_readings") {
-        val c = dev.coollauncher.ui.neon.LocalNeon.current
-        val now = java.time.LocalDateTime.of(2026, 12, 25, 6, 0)
-        val live = dev.coollauncher.ui.neon.adsFor(Fixtures.phone.copy(tempC = 44f), dev.coollauncher.ui.neon.CityWeather.Rain, 24, now, edge = dev.coollauncher.ui.neon.EdgeFault.SwitchedOff, update = "0.7.6")
-        val all = live.take(3) + live.filter { it.tap in listOf(dev.coollauncher.ui.neon.AdTap.Forecast, dev.coollauncher.ui.neon.AdTap.Alarms) } + listOf(
-            dev.coollauncher.ui.neon.forecastAd(dev.coollauncher.system.Forecast("Partly cloudy", 24, 31, 18, false, "7 PM")),
-            dev.coollauncher.ui.neon.airAd(dev.coollauncher.system.Air(156, 65)),
-            dev.coollauncher.ui.neon.screenTimeAd(18_720_000L, listOf("Call of Duty" to 7_800_000L, "Instagram" to 3_840_000L, "YouTube" to 2_880_000L)),
+        val c = LocalNeon.current
+        val now = LocalDateTime.of(2026, 12, 25, 6, 0)
+        val live = adsFor(Fixtures.phone.copy(tempC = 44f), CityWeather.Rain, 24, now, edge = EdgeFault.SwitchedOff, update = "0.7.6")
+        val all = live.take(3) + live.filter { it.tap in listOf(AdTap.Forecast, AdTap.Alarms) } + listOf(
+            forecastAd(Forecast("Partly cloudy", 24, 31, 18, false, "7 PM")),
+            airAd(Air(156, 65)),
+            screenTimeAd(18_720_000L, listOf("Call of Duty" to 7_800_000L, "Instagram" to 3_840_000L, "YouTube" to 2_880_000L)),
         )
-        val arts = all.map { dev.coollauncher.ui.neon.rememberHolo(it, 670f)!! }
-        val caches = arts.map { val l = androidx.compose.ui.graphics.rememberGraphicsLayer(); androidx.compose.runtime.remember(l) { dev.coollauncher.ui.neon.HoloCache(l) } }
-        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val arts = all.map { rememberHolo(it, 670f)!! }
+        val caches = arts.map { val l = androidx.compose.ui.graphics.rememberGraphicsLayer(); remember(l) { HoloCache(l) } }
+        Canvas(Modifier.fillMaxSize()) {
             drawRect(c.bg)
             var y = 20f
             arts.forEachIndexed { i, a -> drawHolo(a, Rect(120f, y, 790f, y + a.height), c, 0f, 0f, 1f, caches[i]); y += a.height + 22f }

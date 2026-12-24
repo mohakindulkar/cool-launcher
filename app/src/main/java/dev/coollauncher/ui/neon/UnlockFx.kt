@@ -23,6 +23,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -71,7 +72,7 @@ private fun smooth(a: Float, b: Float, x: Float): Float {
 
 /** A short spike centred on [at], [width] wide: the shape of one heartbeat flash. */
 private fun pulse(t: Float, at: Float, width: Float): Float {
-    val d = kotlin.math.abs(t - at) / width
+    val d = abs(t - at) / width
     return (1f - d).coerceIn(0f, 1f).let { it * it }
 }
 
@@ -172,7 +173,7 @@ private const val SCRAMBLE = "!<>-_\\/[]{}=+*^?#%01ΞΔ"
 
 /** One heartbeat centred on [at]: a small bump, a sharp up-down spike, a soft recovery. */
 private fun heartbeat(x: Float, at: Float, amp: Float): Float {
-    fun tri(c: Float, w: Float) = (1f - kotlin.math.abs(x - c) / w).coerceAtLeast(0f)
+    fun tri(c: Float, w: Float) = (1f - abs(x - c) / w).coerceAtLeast(0f)
     return amp * (0.12f * tri(at - 0.045f, 0.018f) - 0.18f * tri(at - 0.017f, 0.009f) + tri(at, 0.013f) -
         0.42f * tri(at + 0.02f, 0.012f) + 0.2f * tri(at + 0.06f, 0.026f))
 }

@@ -1,17 +1,27 @@
 package dev.coollauncher
 
 import android.app.AppOpsManager
+import android.app.NotificationManager
 import android.app.usage.UsageEvents.Event
 import android.app.usage.UsageStatsManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.os.Looper
 import android.os.Process
+import android.view.WindowManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.coollauncher.edge.EdgeBarService
+import dev.coollauncher.edge.EdgeSwitch
 import dev.coollauncher.edge.GameMode
+import dev.coollauncher.system.QuietNight
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.ZoneId
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,7 +34,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
-import java.time.Duration
 
 /** Which apps switch game mode on, through the real edge bar service. */
 @RunWith(AndroidJUnit4::class)
@@ -105,44 +114,44 @@ class GameModeTest {
 
     /** What Android sees drawn over other apps: nothing at all once the switch is off. */
     @Test fun theSwitchTakesEveryEdgeWindowAway() {
-        fun windows(): List<android.view.WindowManager.LayoutParams> = org.robolectric.util.ReflectionHelpers.getField(
+        fun windows(): List<WindowManager.LayoutParams> = org.robolectric.util.ReflectionHelpers.getField(
             Class.forName("android.view.WindowManagerGlobal").getMethod("getInstance").invoke(null), "mParams")
         val before = windows().size
         assertTrue("no edge windows to begin with", before >= 3)
         // The strips sit over every app, so they mustn't pin the refresh rate.
         assertTrue(windows().filter { it.width > 0 }.all { it.preferredDisplayModeId == 0 })
-        dev.coollauncher.edge.EdgeSwitch.set(ctx, false); pass(1)
+        EdgeSwitch.set(ctx, false); pass(1)
         assertEquals(before - 3, windows().size)
         open("tagged.game"); pass(2); home()
         assertEquals("a game brought the bar back", before - 3, windows().size)
-        dev.coollauncher.edge.EdgeSwitch.set(ctx, true); pass(1)
+        EdgeSwitch.set(ctx, true); pass(1)
         assertEquals(before, windows().size)
     }
 
     @Test fun quietNightEndsInTheMorningOnly() {
-        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        val nm = ctx.getSystemService(NotificationManager::class.java)
         shadowOf(nm).setNotificationPolicyAccessGranted(true)
-        nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALL)
-        val night = java.time.LocalDateTime.of(2026, 12, 24, 1, 30)
-        fun ms(t: java.time.LocalDateTime) = t.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val q = dev.coollauncher.system.QuietNight
+        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+        val night = LocalDateTime.of(2026, 12, 24, 1, 30)
+        fun ms(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val q = QuietNight
         assertTrue(q.start(ctx, night))
         q.endIfMorning(ctx, ms(night.plusHours(2)))
-        assertEquals(android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
         q.endIfMorning(ctx, ms(night.plusHours(6)))
-        assertEquals(android.app.NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_ALL, nm.currentInterruptionFilter)
         // Already quiet by hand: it stays that way.
-        nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
         q.start(ctx, night); q.endIfMorning(ctx, ms(night.plusHours(6)))
-        assertEquals(android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
+        assertEquals(NotificationManager.INTERRUPTION_FILTER_PRIORITY, nm.currentInterruptionFilter)
     }
 
     /** Three taps on the landmark keep it on past morning; three more end it. */
     @Test fun theTowerTurnsQuietOnAndOff() {
-        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
-        val q = dev.coollauncher.system.QuietNight
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val q = QuietNight
         shadowOf(nm).setNotificationPolicyAccessGranted(false)
-        nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALL)
+        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
         assertTrue("turned on without permission", !q.on(ctx) && !q.isOn(ctx))
         shadowOf(nm).setNotificationPolicyAccessGranted(true)
         assertTrue(q.on(ctx) && q.isOn(ctx))
@@ -170,8 +179,8 @@ class GameModeTest {
     }
 
     private fun org.robolectric.shadows.ShadowPackageManager.addLaunchable(pkg: String) {
-        val c = android.content.ComponentName(pkg, "$pkg.Main")
+        val c = ComponentName(pkg, "$pkg.Main")
         addActivityIfNotPresent(c)
-        addIntentFilterForActivity(c, android.content.IntentFilter(android.content.Intent.ACTION_MAIN).apply { addCategory(android.content.Intent.CATEGORY_LAUNCHER); addCategory(android.content.Intent.CATEGORY_INFO) })
+        addIntentFilterForActivity(c, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER); addCategory(Intent.CATEGORY_INFO) })
     }
 }

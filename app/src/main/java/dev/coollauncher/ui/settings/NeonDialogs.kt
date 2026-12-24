@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import dev.coollauncher.data.AppInfo
 import dev.coollauncher.system.Place
 import dev.coollauncher.system.Weather
+import dev.coollauncher.ui.components.NativeIcon
+import dev.coollauncher.ui.neon.chamfer
 import kotlinx.coroutines.delay
 
 /** Search for a district or city by name; no location permission involved. */
@@ -77,7 +79,7 @@ fun PlacePickerDialog(current: String, onPick: (Place) -> Unit, onClear: () -> U
                             headlineContent = { Text(p.name) },
                             supportingContent = { Text(p.detail) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clip(dev.coollauncher.ui.neon.chamfer(8.dp)).clickable { onPick(p); onDismiss() },
+                            modifier = Modifier.clip(chamfer(8.dp)).clickable { onPick(p); onDismiss() },
                         )
                     }
                 }
@@ -119,7 +121,7 @@ fun GameAppsSheet(apps: List<AppInfo>, games: Set<String>, onGame: (pkg: String,
     apps, first = games, onDismiss = onDismiss,
 ) { app, pkg ->
     val on = pkg in games
-    AppRow(app, Modifier.clip(dev.coollauncher.ui.neon.chamfer(8.dp)).toggleable(on, role = Role.Switch) { onGame(pkg, it) }) { Breaker(on) }
+    AppRow(app, Modifier.clip(chamfer(8.dp)).toggleable(on, role = Role.Switch) { onGame(pkg, it) }) { Breaker(on) }
 }
 
 /** Apps not opened in a month, each with a way out. [last] is when each was last used, 0 if never seen. */
@@ -137,7 +139,7 @@ fun UnusedAppsSheet(apps: List<AppInfo>, last: Map<String, Long>, onUninstall: (
 
 @Composable
 private fun AppRow(app: AppInfo, modifier: Modifier = Modifier, under: String? = null, end: (@Composable () -> Unit)? = null) = ListItem(
-    leadingContent = { dev.coollauncher.ui.components.NativeIcon(app, false, Modifier.size(34.dp)) },
+    leadingContent = { NativeIcon(app, false, Modifier.size(34.dp)) },
     headlineContent = { Text(app.label) },
     supportingContent = if (under == null) null else ({ Text(under) }),
     trailingContent = end,

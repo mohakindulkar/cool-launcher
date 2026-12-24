@@ -1,15 +1,15 @@
 package dev.coollauncher
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import dev.coollauncher.data.NeonClock
 import dev.coollauncher.system.PhoneState
 import dev.coollauncher.system.WeatherNow
-import dev.coollauncher.data.NeonClock
 import dev.coollauncher.ui.neon.CityWeather
 import dev.coollauncher.ui.neon.District
-import dev.coollauncher.ui.neon.cityWeatherAt
 import dev.coollauncher.ui.neon.HomeStyle
 import dev.coollauncher.ui.neon.MusicState
 import dev.coollauncher.ui.neon.NeonMode
+import dev.coollauncher.ui.neon.cityWeatherAt
 import dev.coollauncher.ui.neon.districtAt
 import org.junit.Rule
 import org.junit.Test

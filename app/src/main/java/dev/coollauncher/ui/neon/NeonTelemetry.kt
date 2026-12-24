@@ -1,17 +1,19 @@
 package dev.coollauncher.ui.neon
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,35 +22,39 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.layout.layout
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.coollauncher.data.AppInfo
 import dev.coollauncher.system.PhoneState
 import dev.coollauncher.system.WeatherNow
-import kotlinx.coroutines.delay
+import dev.coollauncher.ui.components.NativeIcon
 import kotlin.random.Random
+import kotlinx.coroutines.delay
 
 /** One of five glitches, picked fresh every ten seconds, and how far through it we are. */
 private data class Fault(val kind: Int, val t: Float)
@@ -243,10 +249,10 @@ fun HealthBar(state: PhoneState, modifier: Modifier = Modifier, animate: Boolean
 
 /** Draws [block] flattened to one colour. */
 private fun DrawScope.tinted(color: Color, block: DrawScope.() -> Unit) {
-    val paint = androidx.compose.ui.graphics.Paint()
-    drawContext.canvas.saveLayer(androidx.compose.ui.geometry.Rect(Offset.Zero, size), paint)
+    val paint = Paint()
+    drawContext.canvas.saveLayer(Rect(Offset.Zero, size), paint)
     block()
-    drawRect(color, blendMode = androidx.compose.ui.graphics.BlendMode.SrcIn)
+    drawRect(color, blendMode = BlendMode.SrcIn)
     drawContext.canvas.restore()
 }
 
@@ -324,7 +330,7 @@ fun GreetingLine(
     hasPlace: Boolean,
     onPickPlace: () -> Unit,
     purging: Boolean = false,
-    waiting: List<dev.coollauncher.data.AppInfo> = emptyList(),
+    waiting: List<AppInfo> = emptyList(),
     onNotifications: () -> Unit = {},
 ) {
     val c = LocalNeon.current
@@ -333,7 +339,7 @@ fun GreetingLine(
         Column {
             DecodeText(
                 if (purging) "Quickhack applied" else "$greeting, Night City",
-                NeonType.title.copy(fontSize = 21.sp, lineHeight = 26.sp, shadow = androidx.compose.ui.graphics.Shadow(if (purging) c.signal else c.ghostA, Offset(-3.5f, 0f), 0.1f)),
+                NeonType.title.copy(fontSize = 21.sp, lineHeight = 26.sp, shadow = Shadow(if (purging) c.signal else c.ghostA, Offset(-3.5f, 0f), 0.1f)),
                 if (purging) c.alert else c.text,
             )
             Spacer(Modifier.height(3.dp))
@@ -359,7 +365,7 @@ fun GreetingLine(
                             val fit = if (alarm == null) 4 else 2
                             // Never "+1" where the icon itself would fit.
                             val show = if (waiting.size <= fit) waiting else waiting.take(fit - 1)
-                            show.forEach { dev.coollauncher.ui.components.NativeIcon(it, false, Modifier.size(24.dp), tint = c.accent) }
+                            show.forEach { NativeIcon(it, false, Modifier.size(24.dp), tint = c.accent) }
                             if (show.size < waiting.size) Text("+${waiting.size - show.size}", style = NeonType.readoutLarge, color = c.accent, maxLines = 1)
                         }
                     }

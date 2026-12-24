@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.coollauncher.ui.neon.Glyphs
 import dev.coollauncher.ui.neon.LocalNeon
 import dev.coollauncher.ui.neon.NeonType
 import dev.coollauncher.ui.neon.chamfer
@@ -83,7 +82,7 @@ internal fun NeonRail(ui: EdgeUiState, appear: Float) {
                         val tint = if (selected) c.onAccent else c.text
                         when {
                             s == -1 -> Icon(Icons.Rounded.Home, null, tint = tint, modifier = Modifier.size(20.dp))
-                            item.icon != null -> Image(Glyphs.of(item.icon), null, modifier = Modifier.size(22.dp), colorFilter = ColorFilter.tint(tint))
+                            item.icon != null -> Image(item.icon, null, modifier = Modifier.size(22.dp), colorFilter = ColorFilter.tint(tint))
                             else -> Text(item.label.take(1), color = tint, style = NeonType.label)
                         }
                     }

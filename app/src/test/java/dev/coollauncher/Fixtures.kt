@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Process
@@ -28,6 +29,8 @@ import dev.coollauncher.media.AudioBars
 import dev.coollauncher.media.NowPlaying
 import dev.coollauncher.system.PhoneState
 import dev.coollauncher.system.WeatherNow
+import dev.coollauncher.ui.neon.Ad
+import dev.coollauncher.ui.neon.EdgeFault
 import dev.coollauncher.ui.neon.HomeStyle
 import dev.coollauncher.ui.neon.LocalGlyphIcons
 import dev.coollauncher.ui.neon.MusicCallbacks
@@ -36,6 +39,9 @@ import dev.coollauncher.ui.neon.NeonHome
 import dev.coollauncher.ui.neon.NeonMode
 import dev.coollauncher.ui.neon.NeonTheme
 import java.time.LocalDateTime
+
+/** Where the tests draw their pictures, inside the app module. */
+const val SHOTS = "build/screens"
 
 /** Sample phone, apps and music shared by the screenshot tests. */
 object Fixtures {
@@ -57,7 +63,7 @@ object Fixtures {
         val hues = intArrayOf(0xFF1E88E5.toInt(), 0xFF43A047.toInt(), 0xFFE53935.toInt(), 0xFFFB8C00.toInt(), 0xFF8E24AA.toInt(), 0xFF00ACC1.toInt(), 0xFFFDD835.toInt())
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = hues[(label.hashCode() and 0xffff) % hues.size] }
         val c = Canvas(b)
-        c.drawRoundRect(android.graphics.RectF(8f, 8f, 160f, 160f), 44f, 44f, bg)
+        c.drawRoundRect(RectF(8f, 8f, 160f, 160f), 44f, 44f, bg)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE; textSize = 72f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
         }
@@ -110,13 +116,13 @@ object Fixtures {
         shift: Float = 0f,
         alive: Boolean = false,
         ownWeather: Boolean = false,
-        edge: dev.coollauncher.ui.neon.EdgeFault? = null,
+        edge: EdgeFault? = null,
         waiting: List<AppInfo> = emptyList(),
         quiet: Boolean = false,
         onLandmark: () -> Unit = {},
         onDoubleTap: () -> Unit = {},
         onNotifications: () -> Unit = {},
-        onAd: suspend (dev.coollauncher.ui.neon.Ad) -> dev.coollauncher.ui.neon.Ad? = { null },
+        onAd: suspend (Ad) -> Ad? = { null },
     ) = NeonHome(
         style = style.copy(realWeather = !ownWeather), onFace = {}, music = music, bars = AudioBars(28),
         musicCallbacks = MusicCallbacks({}, {}, {}, {}, {}, {}, {}),
@@ -126,12 +132,12 @@ object Fixtures {
     )
 }
 
-/** Renders [content] in the launcher's theme after [ms], and saves it as screenshots/[name].png. */
+/** Renders [content] in the launcher's theme after [ms], and saves it as [SHOTS]/[name].png. */
 fun ComposeContentTestRule.shoot(name: String, mode: NeonMode = NeonMode.Nominal, accent: Accent = Accent.Auto, ms: Long = 2000, glyphs: Boolean = true, content: @Composable () -> Unit) {
     mainClock.autoAdvance = false
     setContent {
         NeonTheme(accent, mode) { CompositionLocalProvider(LocalGlyphIcons provides glyphs) { Fixtures.Wallpaper(content) } }
     }
     mainClock.advanceTimeBy(ms)
-    onRoot().captureRoboImage("../screenshots/$name.png")
+    onRoot().captureRoboImage("$SHOTS/$name.png")
 }
