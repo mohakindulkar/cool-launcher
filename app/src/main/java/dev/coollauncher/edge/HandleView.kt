@@ -100,6 +100,7 @@ internal class HandleView(private val service: EdgeBarService, private val fromL
                 velocity?.recycle()
                 velocity = VelocityTracker.obtain().also { it.addMovement(e) }
                 postDelayed(hold, holdMs)
+                service.touched()
             }
             MotionEvent.ACTION_MOVE -> {
                 velocity?.addMovement(e)

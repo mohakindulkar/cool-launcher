@@ -3,6 +3,16 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.11
+
+- **The app switcher shows what's open now.** It reads the list the moment your finger lands. It used to
+  open with the list from last time and catch up late, so apps you had just used were missing and
+  a slide could land on the wrong one.
+- **Empty after clearing RAM.** It used to fill up with everything from the last three days.
+- **One slide is enough.** If Android refuses a switch, or says yes and does nothing, the launcher
+  notices and opens the app anyway. The edge bar's log in Settings says when that happened.
+- The phone's Settings app shows up in the switcher too.
+
 ## 0.7.9
 
 - **Far less buzzing.** One soft tick when a back or side swipe is far enough to count, and when you

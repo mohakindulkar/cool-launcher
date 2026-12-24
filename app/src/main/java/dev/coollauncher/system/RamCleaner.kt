@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.provider.Settings
+import dev.coollauncher.edge.EdgeBarService
 import dev.coollauncher.edge.ShizukuState
 import dev.coollauncher.edge.ShizukuTasks
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +69,7 @@ object RamCleaner {
             for (pkg in targets) {
                 if (ShizukuTasks.shell("am force-stop $pkg") != null) stopped++
             }
+            EdgeBarService.recentsChanged()
             ShizukuTasks.shell("am kill-all")
             idleStockHome(SystemActions.isDefaultHome(context), neverClear)?.let { ShizukuTasks.shell("am force-stop $it") }
         } else {

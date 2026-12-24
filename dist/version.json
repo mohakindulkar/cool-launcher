@@ -1,10 +1,12 @@
 {
-  "versionCode": 42,
-  "versionName": "0.7.10",
-  "sizeBytes": 2944536,
-  "notes": "Clearing RAM also stops the phone's own launcher",
+  "versionCode": 43,
+  "versionName": "0.7.11",
+  "sizeBytes": 2944540,
+  "notes": "The app switcher shows the right apps and opens them first time",
   "changes": [
-    "Tap the RAM bar: com.android.launcher3 is force-stopped too (needs Shizuku and Cool Launcher as home)",
-    "Less memory churn while the launcher starts"
+    "Apps you just opened are always in the list",
+    "Nothing left over after clearing RAM",
+    "If Android ignores a switch, the launcher notices and opens the app anyway",
+    "The phone's Settings app shows up too"
   ]
 }

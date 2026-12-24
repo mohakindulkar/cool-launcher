@@ -10,12 +10,10 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_groups.webp" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
-## What's new in 0.7.10
+## What's new in 0.7.11
 
-- **Clearing RAM also stops the phone's own launcher** (`com.android.launcher3`), which stays loaded
-  behind Cool Launcher. Needs Shizuku, and Cool Launcher as your default home app.
-
-Everything before it is in the [changelog](CHANGELOG.md).
+- The app switcher shows what's open right now, including apps you just used, and is empty after clearing RAM.
+- One slide is enough: if Android ignores a switch, the launcher notices and opens the app anyway.
 
 ## Install
 

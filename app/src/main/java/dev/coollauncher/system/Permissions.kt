@@ -81,7 +81,7 @@ object Permissions {
         val events = runCatching { usm.queryEvents(now - 3L * 24 * 3600 * 1000, now) }.getOrNull() ?: return emptyList()
         val homes = context.packageManager.queryIntentActivities(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0,
-        ).mapTo(HashSet()) { it.activityInfo.packageName } + context.packageName + "com.android.systemui"
+        ).mapTo(HashSet()) { it.activityInfo.packageName } + context.packageName + "com.android.systemui" - "com.android.settings"
         val alive = HashMap<String, MutableSet<String>>()
         val lastResumed = HashMap<String, Long>()
         var sawDestroyed = false

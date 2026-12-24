@@ -100,21 +100,25 @@ object ShizukuTasks {
         }.distinctBy { it.taskId }.take(max)
     }
 
-    /** Brings a task back exactly as it was left, with the system's own transition. */
     /**
      * Resumes [task] exactly where it was. Returns false if the system refused, so the caller
      * can fall back to opening the app normally.
      *
-     * startActivityFromRecents reports failure with a negative result code instead of throwing,
-     * so the code is checked. (moveTaskToFront is not used: Android silently ignores it from
-     * the background, which made switches look like they did nothing.)
+     * startActivityFromRecents reports failure with its result code instead of throwing: negative
+     * ones are errors, and from 100 on Android dropped the request (100 cancelled, 102 aborted).
+     * (moveTaskToFront is not used: Android silently ignores it from the background, which made
+     * switches look like they did nothing.)
      */
     fun switchTo(context: Context, task: RecentTask): Boolean = runCatching {
         val tm = taskManager()
         val m = tm.javaClass.getMethod("startActivityFromRecents", Int::class.java, Bundle::class.java)
         val result = m.invoke(tm, task.taskId, null) as? Int ?: 0
-        result >= 0
+        result in 0..99
     }.getOrElse { forget(); false }
+
+    /** Opens an app the way its icon does, with the shell's rights. Null if it failed. */
+    fun launch(activity: ComponentName): String? =
+        shell("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n '${activity.flattenToString()}'", timeoutMs = 2500)
 
     /** Removes a task from Recents (the same as swiping its card away). */
     fun removeTask(taskId: Int): Boolean = runCatching {
@@ -214,6 +218,7 @@ object ShizukuTasks {
 
     private fun homePackages(context: Context): Set<String> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        return context.packageManager.queryIntentActivities(intent, 0).mapTo(HashSet()) { it.activityInfo.packageName } + context.packageName
+        return context.packageManager.queryIntentActivities(intent, 0).mapTo(HashSet()) { it.activityInfo.packageName } + context.packageName -
+            "com.android.settings" // it stands in for home during start-up, but it's an app like any other
     }
 }

@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
@@ -46,6 +47,9 @@ import kotlin.math.roundToInt
  */
 private const val EDGE_STRIP_FRACTION = 0.94f
 
+/** Marks the look after a switch, so a new touch can call it off. */
+private const val CHECK = "check"
+
 /**
  * The edge gesture bar, as a plain foreground overlay service.
  *
@@ -64,9 +68,18 @@ class EdgeBarService : Service() {
         @Volatile var connected = false
         /** The launcher sets this from its own onResume/onPause, so the bar knows when you're home. */
         @Volatile var homeInFront = false
-            set(v) { field = v; instance?.let { s -> s.main.post { if (v) s.onLauncherResumed() else s.games.watchUpright(3_000) } } }
+            set(v) {
+                field = v
+                if (!v) timesLeftHome++
+                instance?.let { s -> s.main.post { if (v) s.onLauncherResumed() else s.games.watchUpright(3_000) } }
+            }
+        @Volatile private var timesLeftHome = 0
+
 
         @Volatile private var instance: EdgeBarService? = null
+
+        /** The launcher closed apps (the RAM bar), so the switcher's list is out of date. */
+        fun recentsChanged() { instance?.loadTasks() }
 
         private const val CHANNEL = "edge_bar"
         private const val NOTE_ID = 42
@@ -99,6 +112,8 @@ class EdgeBarService : Service() {
     private lateinit var wm: WindowManager
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    /** Reading Recents and switching get their own thread: shell commands on [io] can take seconds. */
+    private val switching = Executors.newSingleThreadExecutor()
     private val owner = OverlayOwner()
     val ui = EdgeUiState()
 
@@ -161,6 +176,7 @@ class EdgeBarService : Service() {
     /** Called by the launcher when it comes to the front: if it's showing, the phone is unlocked. */
     fun onLauncherResumed() {
         games.atHomeNow()
+        loadTasks()
         if (screenLocked && !keyguardLocked()) { screenLocked = false; refreshHandle() }
         reclaimSoon()
     }
@@ -173,7 +189,7 @@ class EdgeBarService : Service() {
         connected = true
         wm = getSystemService(WindowManager::class.java)
         owner.start()
-        main.postDelayed(refreshTasks, 1200)
+        main.postDelayed({ ensureGestureLimit(); loadTasks() }, 1200)
         syncBar()
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
         ContextCompat.registerReceiver(
@@ -224,7 +240,7 @@ class EdgeBarService : Service() {
         }
     }
 
-    /** The real Recents list from Shizuku, refreshed in the background. */
+    /** The real Recents list from Shizuku as last read. Null: not known, which isn't the same as empty. */
     @Volatile private var shizukuTasks: List<RecentTask>? = null
     @Volatile private var gestureLimitRaised = false
 
@@ -245,14 +261,27 @@ class EdgeBarService : Service() {
         }
     }
 
-    private val refreshTasks = Runnable {
-        if (ShizukuTasks.state(this) != ShizukuState.Ready) { shizukuTasks = null; return@Runnable }
-        ensureGestureLimit()
-        io.execute {
-            runCatching { ShizukuTasks.recentTasks(this) }
-                .onSuccess { shizukuTasks = it; prefs.edit().remove("shizuku_error").apply() }
-                .onFailure { shizukuTasks = null; noteShizukuError(it) }
+    /** Reads Recents again. The strip asks as soon as a finger lands, so the list is fresh when the rail opens. */
+    fun loadTasks() = switching.execute {
+        shizukuTasks = if (ShizukuTasks.state(this) != ShizukuState.Ready) null
+        else runCatching { ShizukuTasks.recentTasks(this) }
+            .onSuccess { if ("shizuku_error" in prefs) prefs.edit().remove("shizuku_error").apply() }
+            .onFailure(::noteShizukuError)
+            .getOrNull()
+        val items = fromShizuku(shizukuTasks ?: return@execute)
+        main.post {
+            // Never swap the list under a finger that has had time to read it.
+            if (ui.active && (ui.selected <= 0 || SystemClock.uptimeMillis() - openedAt < 300)) {
+                ui.selected = ui.selected.coerceAtMost((items.size - 2).coerceAtLeast(0))
+                showTasks(items)
+            }
         }
+    }
+
+    private fun showTasks(items: List<EdgeItem>) {
+        ui.items = items
+        ui.usingShizuku = true
+        ui.hint = if (items.size == 1) "NO APPS OPEN" else null
     }
 
     private fun noteShizukuError(e: Throwable) {
@@ -365,6 +394,8 @@ class EdgeBarService : Service() {
         }
         games.stop()
         io.shutdown()
+        switching.shutdown()
+        main.removeCallbacksAndMessages(null)
         keys.shutdown()
         super.onDestroy()
     }
@@ -486,47 +517,25 @@ class EdgeBarService : Service() {
 
     // ---- Gesture outcomes, called by HandleView ----
 
+    private var openedAt = 0L
+
     fun beginSwitch(anchorY: Float, fromLeft: Boolean = false) {
         showPanel()
         ui.railFromLeft = fromLeft
         ui.anchorY = anchorY
         ui.selected = 0
-        val onHome = homeInFront
-        ui.zeroLaunches = onHome
+        ui.zeroLaunches = homeInFront
+        openedAt = SystemClock.uptimeMillis()
         ensureGestureLimit() // keep trying to own the whole edge
-        val shizukuReady = ShizukuTasks.state(this) == ShizukuState.Ready
+        val ready = ShizukuTasks.state(this) == ShizukuState.Ready
         val cached = shizukuTasks
-        if (cached != null && cached.isNotEmpty()) {
-            // Shizuku: the system's own Recents list, already fetched.
-            ui.items = fromShizuku(cached)
-            ui.usingShizuku = true
-            ui.hint = null
-        } else {
+        if (ready && cached != null) showTasks(fromShizuku(cached))
+        else {
             ui.items = listOf(homeItem()) + recentWithoutShizuku()
             ui.usingShizuku = false
-            ui.hint = when {
-                !shizukuReady -> "NO SHIZUKU: GESTURES NEED IT"
-                else -> "SHIZUKU: NO ANSWER"
-            }
+            ui.hint = if (ready) "SHIZUKU: NO ANSWER" else "NO SHIZUKU: GESTURES NEED IT"
         }
         ui.active = true
-        // Refresh in the background; swap in only if the finger hasn't picked anything yet.
-        if (shizukuReady) {
-            io.execute {
-                val tasks = runCatching { ShizukuTasks.recentTasks(this) }
-                    .onFailure(::noteShizukuError)
-                    .getOrNull() ?: return@execute
-                shizukuTasks = tasks
-                val items = fromShizuku(tasks)
-                main.post {
-                    if (ui.active && tasks.isNotEmpty() && ui.selected == 0 && items.map { it.pkg } != ui.items.map { it.pkg }) {
-                        ui.items = items
-                        ui.usingShizuku = true
-                        ui.hint = null
-                    }
-                }
-            }
-        }
     }
 
     /** dy < 0 means the finger moved up. Each 46dp is one app. */
@@ -545,12 +554,37 @@ class EdgeBarService : Service() {
         when {
             sel == -1 -> goHome()
             item == null || (sel == 0 && !ui.zeroLaunches) -> Unit
-            item.task != null -> io.execute {
-                if (!ShizukuTasks.switchTo(this, item.task)) main.post { launchPackage(item.task.packageName) }
-            }
+            item.task != null -> switchTo(item.task)
             item.pkg != null -> launchPackage(item.pkg)
         }
         if (item != null && sel >= 0) games.watchUpright(3_000)
+    }
+
+    private fun switchTo(task: RecentTask) {
+        val fromHome = homeInFront
+        val left = timesLeftHome
+        switching.execute {
+            if (!ShizukuTasks.switchTo(this, task)) return@execute openByName(task.packageName, "refused")
+            // Android can say yes and do nothing. Look once: is it in front?
+            main.postDelayed({
+                if (ui.active || games.active) return@postDelayed
+                loadTasks()
+                switching.execute {
+                    val front = shizukuTasks?.firstOrNull() ?: return@execute
+                    if (front.packageName != task.packageName || (fromHome && timesLeftHome == left)) openByName(task.packageName, "ignored")
+                }
+            }, CHECK, 700)
+        }
+    }
+
+    /** A new gesture: a check still waiting belongs to the last one. */
+    fun touched() { main.removeCallbacksAndMessages(CHECK); loadTasks() }
+
+    private fun openByName(pkg: String, why: String) {
+        EdgeLog.add(this, "Switch to ${label(pkg)} $why, opening it instead")
+        val activity = packageManager.getLaunchIntentForPackage(pkg)?.component ?: return
+        // From the shell first: vivo can block an app that opens others from the background.
+        if (ShizukuTasks.launch(activity) == null) main.post { launchPackage(pkg) }
     }
 
     fun cancelSwitch() { ui.active = false; hidePanelSoon() }
@@ -586,11 +620,11 @@ class EdgeBarService : Service() {
 
     private fun fromShizuku(tasks: List<RecentTask>) = listOf(homeItem()) + tasks.map { EdgeItem(label(it.packageName), icon(it.packageName), it, it.packageName) }
 
-    private fun label(pkg: String) = labelCache.getOrPut(pkg) {
+    @Synchronized private fun label(pkg: String) = labelCache.getOrPut(pkg) {
         runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
     }
 
-    private fun icon(pkg: String) = iconCache.getOrPut(pkg) {
+    @Synchronized private fun icon(pkg: String) = iconCache.getOrPut(pkg) {
         runCatching { AppRepository.glyph(packageManager.getApplicationIcon(pkg)) }.getOrNull()
     }
 }
