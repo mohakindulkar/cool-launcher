@@ -43,10 +43,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.coollauncher.data.AppInfo
+import dev.coollauncher.system.softTick
 import dev.coollauncher.ui.components.LocalWaiting
 import dev.coollauncher.ui.components.NativeIcon
 import dev.coollauncher.ui.components.id
@@ -58,6 +60,7 @@ import dev.coollauncher.ui.neon.chamfer
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HiddenAppsSheet(apps: List<AppInfo>, onLaunch: (AppInfo) -> Unit, onUnhide: (AppInfo) -> Unit, onDismiss: () -> Unit) {
+    val view = LocalView.current
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
             ListItem(
@@ -86,7 +89,7 @@ fun HiddenAppsSheet(apps: List<AppInfo>, onLaunch: (AppInfo) -> Unit, onUnhide: 
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(chamfer(10.dp))
-                                    .combinedClickable(onLongClick = { menu.open() }, onClick = { onLaunch(app) })
+                                    .combinedClickable(hapticFeedbackEnabled = false, onLongClick = { softTick(view); menu.open() }, onClick = { onLaunch(app) })
                                     .padding(vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {

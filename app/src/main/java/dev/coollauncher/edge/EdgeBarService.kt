@@ -21,7 +21,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.view.Display
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -531,17 +530,11 @@ class EdgeBarService : Service() {
     }
 
     /** dy < 0 means the finger moved up. Each 46dp is one app. */
-    fun updateSwitch(dy: Float, view: View) {
+    fun updateSwitch(dy: Float) {
         val apps = ui.items.size - 1 // excluding Home
         val step = dp(46f)
         val next = (-dy / step).roundToInt().coerceIn(-1, (apps - 1).coerceAtLeast(0))
-        if (next != ui.selected) {
-            ui.selected = next
-            // A light tick per app: SEGMENT_FREQUENT_TICK is the softest tick Android offers.
-            view.performHapticFeedback(
-                if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_FREQUENT_TICK else HapticFeedbackConstants.TEXT_HANDLE_MOVE
-            )
-        }
+        ui.selected = next
     }
 
     fun commitSwitch() {

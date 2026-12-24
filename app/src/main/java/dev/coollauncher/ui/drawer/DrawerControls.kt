@@ -54,10 +54,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -85,12 +83,11 @@ import kotlinx.coroutines.launch
 
 /**
  * The whole drawer in one thumb's width. Slide along it to fly to a group (or a letter in
- * A to Z); a sign pops up above your thumb with the name, and each stop ticks.
+ * A to Z); a sign pops up above your thumb with the name.
  */
 @Composable
 internal fun ScrubStrip(stops: List<Stop>, grid: LazyGridState, letters: Boolean) {
     val c = LocalNeon.current
-    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val measurer = rememberTextMeasurer()
     val live by rememberUpdatedState(stops)
@@ -111,7 +108,6 @@ internal fun ScrubStrip(stops: List<Stop>, grid: LazyGridState, letters: Boolean
                             val i = (x / size.width * live.size).toInt().coerceIn(live.indices)
                             if (i != held) {
                                 held = i
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
                                 scope.launch { grid.scrollToItem(live[i].index) }
                             }
                         }

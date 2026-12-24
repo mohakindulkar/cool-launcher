@@ -56,11 +56,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -323,7 +321,6 @@ private fun AppGrid(cells: List<Cell>, state: LazyGridState, a: ItemActions, bes
 @Composable
 private fun ShopSign(cell: Cell.Header, a: ItemActions, onToggle: (String) -> Unit) {
     val c = LocalNeon.current
-    val haptics = LocalHapticFeedback.current
     Glitch(trigger = cell.open, durationMs = 260) {
         Row(
             Modifier
@@ -332,7 +329,7 @@ private fun ShopSign(cell: Cell.Header, a: ItemActions, onToggle: (String) -> Un
                     interactionSource = null, indication = null,
                     onClickLabel = if (!cell.foldable) null else if (cell.open) "Fold" else "Show all",
                     onLongClickLabel = "Rename group",
-                    onLongClick = { a.ledger.childHandled(); haptics.performHapticFeedback(HapticFeedbackType.LongPress); a.actions.onRenameGroup(cell.title) },
+                    onLongClick = { a.ledger.childHandled(); a.actions.onRenameGroup(cell.title) },
                     onClick = { if (cell.foldable) onToggle(cell.title) },
                 )
                 // The sign throws its light down over its own apps.

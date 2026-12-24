@@ -1,12 +1,11 @@
 {
-  "versionCode": 40,
-  "versionName": "0.7.8",
+  "versionCode": 41,
+  "versionName": "0.7.9",
   "sizeBytes": 2944540,
-  "notes": "Same launcher, much lighter: every feature kept, far less memory",
+  "notes": "Far less vibration",
   "changes": [
-    "Uses about a third less memory with a full app drawer",
-    "Hands its graphics memory back behind other apps and games",
-    "Less work per frame while you pull the drawer",
-    "Android's back key and gesture close the drawer and settings"
+    "One soft tick per swipe or hold, instead of a buzz for everything",
+    "No buzzing while you slide through apps or groups",
+    "Vibration can be turned off in Ripperdoc, Screen"
   ]
 }

@@ -65,6 +65,7 @@ import dev.coollauncher.system.HighRefresh
 import dev.coollauncher.system.PhoneState
 import dev.coollauncher.system.Place
 import dev.coollauncher.system.QuietNight
+import dev.coollauncher.system.SoftHaptics
 import dev.coollauncher.system.Strain
 import dev.coollauncher.system.SystemActions
 import dev.coollauncher.system.Weather
@@ -105,9 +106,9 @@ import kotlinx.coroutines.delay
 fun LauncherApp(vm: LauncherViewModel) {
     val view = LocalView.current
     val context = LocalContext.current
-    val haptics = LocalHapticFeedback.current
+    val haptics = remember(view) { SoftHaptics(view) }
     val scope = rememberCoroutineScope()
-    val ui = remember { LauncherUi(vm, context, view, scope, haptics) }
+    val ui = remember { LauncherUi(vm, context, view, scope) }
     SideEffect { HighRefresh.requestOnView(view) }
     AnswerAndroid(ui)
     WatchThePhone(ui)
@@ -119,10 +120,10 @@ fun LauncherApp(vm: LauncherViewModel) {
     val ledger = remember { LongPressLedger() }
     NeonTheme(vm.prefs.accent.now(), mode) {
         val settle = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-        val motion = remember { HomeMotion(ui, scope, haptics, settle) }
+        val motion = remember { HomeMotion(ui, scope, settle) }
         motion.density = LocalDensity.current.density
         CompositionLocalProvider(
-            LocalLedger provides ledger, LocalGlyphIcons provides vm.prefs.glyphIcons.now(),
+            LocalHapticFeedback provides haptics, LocalLedger provides ledger, LocalGlyphIcons provides vm.prefs.glyphIcons.now(),
             LocalWaiting provides Waiting.apps.collectAsStateWithLifecycle().value, LocalShortcuts provides vm.shortcuts,
         ) {
             ComeAndGo(ui, motion)

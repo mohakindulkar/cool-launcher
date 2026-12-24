@@ -11,10 +11,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.IntSize
 import dev.coollauncher.data.SwipeSlot
+import dev.coollauncher.system.softTick
 import dev.coollauncher.ui.gestures.DrawerPullHandler
 import dev.coollauncher.ui.gestures.DrawerPullState
 import dev.coollauncher.ui.gestures.HomeSwipeHandler
@@ -31,7 +30,7 @@ import kotlinx.coroutines.launch
  * that changes what's on screen there are [drawerShown] and [drawerOpen], which change twice a swipe.
  */
 @Stable
-class HomeMotion(private val ui: LauncherUi, private val scope: CoroutineScope, private val haptics: HapticFeedback, private val settle: AnimationSpec<Float>) {
+class HomeMotion(private val ui: LauncherUi, private val scope: CoroutineScope, private val settle: AnimationSpec<Float>) {
     /** 0 = home, 1 = drawer fully open. */
     val drawer = Animatable(0f)
     /** + while the finger moves right, - left; 1 is the point where letting go opens the app. */
@@ -88,7 +87,7 @@ class HomeMotion(private val ui: LauncherUi, private val scope: CoroutineScope, 
     // ---- Swipes on home ----
 
     val swipe = object : HomeSwipeHandler {
-        private var crossed = false
+        private var ticked = false
         private var pulledShade = false
 
         override fun onVerticalDrag(dy: Float) {
@@ -107,16 +106,14 @@ class HomeMotion(private val ui: LauncherUi, private val scope: CoroutineScope, 
             } else moveDrawer(if (vy < -flick || (-dy / dragRange > 0.28f && vy < flick)) 1f else 0f, -vy) // by the finger: on a busy phone the drawer may be a frame behind
         }
 
-        override fun onHorizontalStart(anchorY: Float) { sideY = anchorY; crossed = false }
+        override fun onHorizontalStart(anchorY: Float) { sideY = anchorY; ticked = false }
 
         override fun onHorizontalDrag(dx: Float) {
             val raw = dx / (width * 0.32f)
             // Resist past the trigger point so it feels like pulling a spring.
             val p = if (abs(raw) <= 1f) raw else sign(raw) * (1f + (abs(raw) - 1f) * 0.25f)
             scope.launch { side.snapTo(p) }
-            if ((abs(p) >= 1f) == crossed) return
-            crossed = !crossed
-            haptics.performHapticFeedback(if (crossed) HapticFeedbackType.GestureThresholdActivate else HapticFeedbackType.SegmentFrequentTick)
+            if (abs(p) >= 1f && !ticked) { ticked = true; softTick(ui.view) } // once a swipe, however much the finger wavers
         }
 
         override fun onHorizontalEnd(dx: Float, vx: Float) {

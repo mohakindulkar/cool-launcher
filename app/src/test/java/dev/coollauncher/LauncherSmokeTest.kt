@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.LauncherApps
 import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -20,6 +21,7 @@ import dev.coollauncher.data.AppInfo
 import dev.coollauncher.data.SwipeSlot
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -27,8 +29,10 @@ import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 
 /** Starts the real launcher and uses it the way a thumb does. */
 @RunWith(RobolectricTestRunner::class)
@@ -124,6 +128,27 @@ class LauncherSmokeTest {
         until("The back key did not close the drawer") { !drawerIsOpen() }
         back()
         assert(!compose.activity.isFinishing) { "Back closed the launcher" }
+    }
+
+    /** The finger wavers around the point that counts: that used to buzz every time it crossed. */
+    @Test fun aSideSwipeTicksOnceAtMost() {
+        val view = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+        fun buzzed(): Boolean = (shadowOf(view).lastHapticFeedbackPerformed() != -1).also { ReflectionHelpers.setField(shadowOf(view), "hapticFeedbackPerformed", -1) }
+        fun waver(): List<Boolean> {
+            fun to(x: Float) { compose.onRoot().performTouchInput { moveTo(Offset(width * x, height * 0.3f)) }; step(50) }
+            compose.onRoot().performTouchInput { down(Offset(width * 0.2f, height * 0.3f)) }
+            buzzed()
+            for (x in listOf(0.25f, 0.35f, 0.45f)) to(x)
+            val felt = mutableListOf(buzzed())
+            for (x in listOf(0.7f, 0.4f, 0.7f, 0.4f)) { to(x); felt += buzzed() }
+            for (x in listOf(0.3f, 0.21f)) to(x)
+            compose.onRoot().performTouchInput { up() }
+            step(1500)
+            return felt
+        }
+        assertEquals(listOf(false, true, false, false, false), waver())
+        compose.activity.getSharedPreferences("launcher", 0).edit().putBoolean("vibration", false).commit()
+        assertEquals(List(5) { false }, waver())
     }
 
     @Test fun halfASideSwipeSpringsBack() {

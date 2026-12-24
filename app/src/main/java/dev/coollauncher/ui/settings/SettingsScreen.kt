@@ -366,6 +366,7 @@ private fun ScreenTab(prefs: Prefs, actions: SettingsActions) {
             "The power button can't play it, because Android turns the screen off before any app hears about it.",
         prefs.doubleTapSleep,
     )
+    Toggle("Vibration", "One soft tick when a back or side swipe is far enough to count, and when you hold an app. Nothing else buzzes.", prefs.vibration)
 
     Label("Combat mode (games)")
     Toggle(

@@ -17,8 +17,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import dev.coollauncher.data.AppInfo
 import dev.coollauncher.data.Search
 import dev.coollauncher.data.SwipeSlot
@@ -75,9 +73,8 @@ sealed interface Sheet {
 class LauncherUi(
     val vm: LauncherViewModel,
     private val context: Context,
-    private val view: View,
+    val view: View,
     private val scope: CoroutineScope,
-    private val haptics: HapticFeedback,
 ) : SettingsActions {
     private val prefs = vm.prefs
 
@@ -166,7 +163,6 @@ class LauncherUi(
         if (purging) return
         purging = true
         scope.launch {
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             val started = System.currentTimeMillis()
             val playing = vm.media.state.value?.sessionKey?.substringBefore('|')
             val r = runCatching { RamCleaner.clear(context, prefs.purgeKeep.value, prefs.purgeForce.value, playing) }.getOrElse { PurgeResult(0, 0, false) }
@@ -185,7 +181,6 @@ class LauncherUi(
     // ---- Do Not Disturb, from the landmark ----
 
     fun toggleQuiet() {
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         if (!quiet) return toast(if (QuietNight.on(context)) "Do Not Disturb on" else "Allow Do Not Disturb for Cool Launcher, then tap the tower again")
         scope.launch {
             QuietNight.off(context)

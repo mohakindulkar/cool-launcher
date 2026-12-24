@@ -10,18 +10,12 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_groups.webp" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
-## What's new in 0.7.8
+## What's new in 0.7.9
 
-Same launcher, every feature and effect kept, much lighter to carry.
-
-- **Far less memory.** App signs take a sixteenth of what they did. Behind other apps and games the
-  launcher now hands back the painted city and the graphics memory Android had left with it.
-- **Less work per frame** while you pull the drawer or swipe to an app: it only redraws, where it used
-  to rebuild parts of the screen every time.
-- **Back closes the drawer and settings** with the system's own back key or gesture. On Android 15 it
-  did nothing.
-- **Tidier inside.** The two thousand-line files are split up, unused code is gone, and the unused
-  "Modify system settings" permission with it.
+- **Far less buzzing.** One soft tick when a back or side swipe is far enough to count, and when you
+  hold an app. Sliding through the app switcher or the drawer's jump strip, clearing RAM and Do Not
+  Disturb no longer vibrate, and nothing buzzes twice.
+- **Vibration off** is one switch: Ripperdoc, Screen.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 

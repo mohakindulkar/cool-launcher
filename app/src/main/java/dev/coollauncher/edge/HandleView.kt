@@ -5,14 +5,13 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
-import android.os.Build
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import dev.coollauncher.system.softTick
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -31,11 +30,11 @@ internal class HandleView(private val service: EdgeBarService, private val fromL
     private var x0 = 0f
     private var y0 = 0f
     private var axis = 0 // 0 undecided, 1 vertical, 2 horizontal, 3 held
-    private var backArmed = false
+    private var ticked = false
     private val hold = Runnable {
         if (axis == 0) {
             axis = 3
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            softTick(this)
             service.recents()
         }
     }
@@ -89,26 +88,15 @@ internal class HandleView(private val service: EdgeBarService, private val fromL
     private fun moveBack(e: MotionEvent) {
         val pulled = pulled(e)
         service.updateBack((pulled / service.dp(72f)).coerceIn(0f, 1.2f), y0, fromLeft)
-        // Buzz when Back arms, like the system back gesture; a softer one if you pull back out.
-        val armed = pulled > service.dp(BACK_ARM_DP)
-        if (armed != backArmed) {
-            backArmed = armed
-            performHapticFeedback(
-                when {
-                    Build.VERSION.SDK_INT >= 34 && armed -> HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
-                    Build.VERSION.SDK_INT >= 34 -> HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE
-                    armed -> HapticFeedbackConstants.VIRTUAL_KEY
-                    else -> HapticFeedbackConstants.TEXT_HANDLE_MOVE
-                }
-            )
-        }
+        // Felt once, when letting go would mean Back.
+        if (pulled > service.dp(BACK_ARM_DP) && !ticked) { ticked = true; softTick(this) }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                x0 = e.rawX; y0 = e.rawY; axis = 0; backArmed = false
+                x0 = e.rawX; y0 = e.rawY; axis = 0; ticked = false
                 velocity?.recycle()
                 velocity = VelocityTracker.obtain().also { it.addMovement(e) }
                 postDelayed(hold, holdMs)
@@ -132,7 +120,7 @@ internal class HandleView(private val service: EdgeBarService, private val fromL
                     1 -> {
                         // Changed your mind into a sideways swipe before picking an app: it's Back.
                         if (service.ui.selected == 0 && inward > service.dp(36f) && inward > abs(dy) * 1.2f) startBack(e)
-                        else service.updateSwitch(dy, this)
+                        else service.updateSwitch(dy)
                     }
                     2 -> moveBack(e)
                 }

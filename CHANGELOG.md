@@ -3,6 +3,19 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.8
+
+Same launcher, every feature and effect kept, much lighter to carry.
+
+- **Far less memory.** App signs take a sixteenth of what they did. Behind other apps and games the
+  launcher now hands back the painted city and the graphics memory Android had left with it.
+- **Less work per frame** while you pull the drawer or swipe to an app: it only redraws, where it used
+  to rebuild parts of the screen every time.
+- **Back closes the drawer and settings** with the system's own back key or gesture. On Android 15 it
+  did nothing.
+- **Tidier inside.** The two thousand-line files are split up, unused code is gone, and the unused
+  "Modify system settings" permission with it.
+
 ## 0.7.7
 
 - **Tap the tower three times for Do Not Disturb.** Works on the tallest building of every district.

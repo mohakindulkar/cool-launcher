@@ -7,6 +7,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.coollauncher.edge.EdgeSwitch
 import dev.coollauncher.edge.GameMode
+import dev.coollauncher.system.VIBRATION
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -119,6 +120,7 @@ class Prefs(context: Context) {
     val edgeHandle = choice("edge_handle", EdgeHandle.entries, EdgeHandle.Subtle)
     val unlockFx = choice("unlock_fx", UnlockFx.entries, UnlockFx.Full)
     val doubleTapSleep = on("double_tap_sleep", true)
+    val vibration = on(VIBRATION, true)
     val gameMode = on("game_mode", true)
     /** Apps switched on or off by hand as games; the rest follow Android's own games label. */
     val gameOn = packages(GameMode.ON)

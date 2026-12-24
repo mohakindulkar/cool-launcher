@@ -12,12 +12,14 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.os.Looper
 import android.os.Process
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.coollauncher.edge.EdgeBarService
 import dev.coollauncher.edge.EdgeSwitch
 import dev.coollauncher.edge.GameMode
+import dev.coollauncher.edge.HandleView
 import dev.coollauncher.system.QuietNight
 import java.time.Duration
 import java.time.LocalDateTime
@@ -34,6 +36,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /** Which apps switch game mode on, through the real edge bar service. */
 @RunWith(AndroidJUnit4::class)
@@ -126,6 +129,22 @@ class GameModeTest {
         assertEquals("a game brought the bar back", before - 3, windows().size)
         EdgeSwitch.set(ctx, true); pass(1)
         assertEquals(before, windows().size)
+    }
+
+    @Test fun aBackSwipeTicksOnceAndTheSwitcherNever() {
+        val strip = HandleView(service.get(), fromLeft = true)
+        fun at(action: Int, x: Float, y: Float) = strip.onTouchEvent(MotionEvent.obtain(0, 10, action, x, y, 0))
+        fun buzzed(): Boolean = (shadowOf(strip).lastHapticFeedbackPerformed() != -1).also { ReflectionHelpers.setField(shadowOf(strip), "hapticFeedbackPerformed", -1) }
+        val dp = ctx.resources.displayMetrics.density
+        buzzed()
+        at(MotionEvent.ACTION_DOWN, 0f, 500f)
+        val felt = listOf(20, 60, 30, 60, 30).map { at(MotionEvent.ACTION_MOVE, it * dp, 500f); buzzed() }
+        at(MotionEvent.ACTION_CANCEL, 0f, 500f)
+        assertEquals(listOf(false, true, false, false, false), felt)
+        at(MotionEvent.ACTION_DOWN, 0f, 900f)
+        for (y in 1..8) at(MotionEvent.ACTION_MOVE, 0f, 900f - y * 46 * dp)
+        assertFalse(buzzed())
+        at(MotionEvent.ACTION_CANCEL, 0f, 500f)
     }
 
     @Test fun quietNightEndsInTheMorningOnly() {
