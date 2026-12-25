@@ -248,7 +248,8 @@ private fun LookTab(prefs: Prefs, state: SettingsState, actions: SettingsActions
 @Composable
 private fun AppsTab(prefs: Prefs, state: SettingsState, actions: SettingsActions) {
     Label("Inventory (app drawer)")
-    Choice(DrawerMode.entries, prefs.drawerMode) { it.label }
+    Choice(DrawerMode.shown, prefs.drawerMode) { it.label }
+    Hint("Cards show each group in its own window: tap its sign to open all of it. Signs list every group down one street.")
     Hint("Search takes initials (cod), sums (18% of 2400), people and the web. Hold an app for its shortcuts, or to move, hide or uninstall it. Hold a group's sign to rename it.")
     Item(
         "Vault (hidden apps)",

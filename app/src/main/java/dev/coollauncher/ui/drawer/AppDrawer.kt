@@ -39,9 +39,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -126,7 +128,7 @@ fun NeonColors.groupSign(name: String): Color {
 }
 
 /** The second name on a built-in group's sign. Half the signs in this town are in two languages. */
-private val KANJI = mapOf(
+internal val KANJI = mapOf(
     AppGroups.CHAT to "通信", AppGroups.SOCIAL to "社交", AppGroups.MUSIC to "音楽", AppGroups.VIDEO to "映像", AppGroups.PHOTOS to "写真",
     AppGroups.GAMES to "遊戯", AppGroups.WORK to "仕事", AppGroups.MONEY to "金融", AppGroups.SHOPPING to "市場", AppGroups.TRAVEL to "地図",
     AppGroups.READING to "新聞", AppGroups.HEALTH to "健康", AppGroups.GOOGLE to "検索", AppGroups.SYSTEM to "制御", AppGroups.OTHER to "雑多",
@@ -145,6 +147,9 @@ private sealed interface Cell {
     class App(val app: AppInfo, val color: Color, scope: String, val mark: Char? = null) : Cell { override val key = "$scope:${app.key}" }
     /** [apps] are the ones folded away. */
     class More(val group: String, val count: Int, val color: Color, val apps: List<AppInfo>) : Cell { override val key get() = "m:$group" }
+    /** A group as a card, and the home screen's apps as one. */
+    class Card(val group: AppGroup, val color: Color) : Cell { override val key get() = "g:${group.name}" }
+    class Dock(val apps: List<AppInfo>) : Cell { override val key get() = "dock" }
     /** A line that isn't an app: a sum's answer, or somewhere else to look. */
     class Line(override val key: String, val icon: ImageVector, val title: String, val note: String?, val onClick: () -> Unit) : Cell
     class Human(val person: Person) : Cell { override val key get() = "c:${person.name}:${person.number}" }
@@ -208,6 +213,10 @@ fun AppDrawer(
                     .forEach { (letter, list) ->
                         list.forEachIndexed { i, app -> add(Cell.App(app, colorOf[app.key] ?: c.accent, "a", letter.takeIf { i == 0 })) }
                     }
+                mode == DrawerMode.Cards -> {
+                    if (pinned.isNotEmpty()) add(Cell.Dock(pinned.take(4)))
+                    groups.forEach { add(Cell.Card(it, c.groupSign(it.name))) }
+                }
                 else -> {
                     pinned.take(4).forEach { add(Cell.App(it, c.accent, "p")) }
                     groups.forEach { g ->
@@ -226,6 +235,7 @@ fun AppDrawer(
         cells.mapIndexedNotNull { i, cell ->
             when (cell) {
                 is Cell.Header -> Stop(cell.title, cell.color, i)
+                is Cell.Card -> Stop(cell.group.name, cell.color, i)
                 is Cell.App -> cell.mark?.let { Stop(it.toString(), c.accent, i) }
                 else -> null
             }
@@ -237,7 +247,14 @@ fun AppDrawer(
     val found = rememberLazyGridState()
     val grid = if (searching) found else browse
     LaunchedEffect(query) { found.scrollToItem(0) }
-    SideEffect { pullState?.atTop = { grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0 } }
+    // The group standing open over its card, if any, and where that card is.
+    var opened by remember { mutableStateOf<Pair<String, Rect?>?>(null) }
+    val shown = opened?.let { (name, _) -> groups.firstOrNull { it.name == name } }.takeIf { mode == DrawerMode.Cards && !searching }
+    SideEffect {
+        pullState?.atTop = { grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0 }
+        pullState?.blocked = shown != null
+    }
+    DisposableEffect(pullState) { onDispose { pullState?.blocked = false } }
     BackHandler(enabled = query.isNotEmpty()) { query = "" }
 
     val items = ItemActions(actions, favoriteKeys, ledger, hiding, mono,
@@ -245,8 +262,9 @@ fun AppDrawer(
         hidden = { app -> actions.onHide(app); hiding = hiding - app.key },
     )
 
+    Box(modifier.fillMaxSize()) {
     Column(
-        modifier
+        Modifier
             .fillMaxSize()
             .background(c.bg)
             // The same street, seen from under the signs: the painted city, nearly out.
@@ -259,7 +277,8 @@ fun AppDrawer(
             when {
                 loading && apps.isEmpty() -> HexSpinner(Modifier.align(Alignment.Center).size(56.dp))
                 else -> AppGrid(cells, grid, items, best = if (searching && sum == null) results.firstOrNull()?.key else null,
-                    onToggle = { g -> open = if (g in open) open - g else open + g })
+                    onToggle = { g -> open = if (g in open) open - g else open + g },
+                    onOpen = { g, from -> focus.clearFocus(); opened = g to from })
             }
         }
         if (!searching && stops.size > 1) ScrubStrip(stops, browse, letters = mode == DrawerMode.AtoZ)
@@ -274,9 +293,11 @@ fun AppDrawer(
             }
         })
     }
+    if (shown != null) key(shown.name) { OpenGroup(shown, c.groupSign(shown.name), opened?.second, items) { opened = null } }
+    }
 }
 
-private class ItemActions(
+internal class ItemActions(
     val actions: DrawerActions,
     val favoriteKeys: Set<String>,
     val ledger: LongPressLedger,
@@ -287,7 +308,7 @@ private class ItemActions(
 )
 
 @Composable
-private fun AppGrid(cells: List<Cell>, state: LazyGridState, a: ItemActions, best: String?, onToggle: (String) -> Unit) {
+private fun AppGrid(cells: List<Cell>, state: LazyGridState, a: ItemActions, best: String?, onToggle: (String) -> Unit, onOpen: (String, Rect?) -> Unit) {
     LazyVerticalGrid(
         state = state,
         columns = GridCells.Fixed(4),
@@ -297,11 +318,13 @@ private fun AppGrid(cells: List<Cell>, state: LazyGridState, a: ItemActions, bes
         itemsIndexed(
             cells,
             key = { _, cell -> cell.key },
-            span = { _, cell -> GridItemSpan(if (cell is Cell.Header || cell is Cell.Line || cell is Cell.Human) maxLineSpan else 1) },
+            span = { _, cell -> GridItemSpan(when (cell) { is Cell.App, is Cell.More -> 1; is Cell.Card -> 2; else -> maxLineSpan }) },
             contentType = { _, cell -> cell::class },
         ) { _, cell ->
             when (cell) {
                 is Cell.Header -> ShopSign(cell, a, onToggle)
+                is Cell.Card -> GroupCard(cell.group, cell.color, a, Modifier.animateItem()) { onOpen(cell.group.name, it) }
+                is Cell.Dock -> DockCard(cell.apps, a)
                 is Cell.App -> DrawerItem(cell.app, cell.color, a, Modifier.animateItem(), best = cell.app.key == best, mark = cell.mark)
                 is Cell.More -> MoreItem(cell) { onToggle(cell.group) }
                 is Cell.Line -> FoundRow(cell.icon, cell.title, cell.note, cell.onClick)
@@ -362,7 +385,7 @@ private fun ShopSign(cell: Cell.Header, a: ItemActions, onToggle: (String) -> Un
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DrawerItem(app: AppInfo, color: Color, a: ItemActions, modifier: Modifier = Modifier, best: Boolean = false, mark: Char? = null) {
+internal fun DrawerItem(app: AppInfo, color: Color, a: ItemActions, modifier: Modifier = Modifier, best: Boolean = false, mark: Char? = null, label: Boolean = true) {
     val c = LocalNeon.current
     val menu = rememberAppMenu(app)
     val waiting = app.id in LocalWaiting.current
@@ -381,13 +404,14 @@ private fun DrawerItem(app: AppInfo, color: Color, a: ItemActions, modifier: Mod
                     onClick = { a.actions.onLaunch(app, bounds) },
                 )
                 .then(if (waiting) Modifier.semantics { stateDescription = "Notification waiting" } else Modifier)
+                .then(if (label) Modifier else Modifier.semantics { contentDescription = app.label })
                 .padding(vertical = 8.dp, horizontal = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             HidingIcon(app, a.mono, color, app.key in a.hiding, onDone = { a.hidden(app) },
                 Modifier.size(54.dp).waitingDot(waiting, c.accent, c.bg).onGloballyPositioned { bounds = it.boundsInRoot() })
-            Spacer(Modifier.height(5.dp))
-            Text(app.label, style = NeonType.label.copy(fontWeight = FontWeight.Medium), color = c.text, maxLines = 1,
+            if (label) Spacer(Modifier.height(5.dp))
+            if (label) Text(app.label, style = NeonType.label.copy(fontWeight = FontWeight.Medium), color = c.text, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
         if (mark != null) Text(mark.toString(), style = NeonType.title.copy(fontSize = 17.sp, lineHeight = 18.sp), color = c.accent,

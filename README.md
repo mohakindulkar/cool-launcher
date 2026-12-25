@@ -9,14 +9,13 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/home_night_rain.webp" width="180" alt="Home at night: health and RAM panel, clock, hologram ad, corporate tower over the slums, music deck">
   <img src="docs/home_critical.webp" width="180" alt="Battery critical: everything turns crimson with hazard stripes">
   <img src="docs/home_dusk_orbit.webp" width="180" alt="Dusk with the Orbit clock">
-  <img src="docs/drawer_groups.webp" width="180" alt="App drawer: groups under bilingual neon signs">
+  <img src="docs/drawer_cards.webp" width="180" alt="App drawer: each group is a lit shopfront in its own colour">
 </p>
 
-## What's new in 0.7.14
+## What's new in 0.7.15
 
-- The app switcher is a chrome spine that arches towards your finger and draws a blade with the app's name.
-- New guides on the screen edges: the same spine, folded away, in your accent colour.
-- Its slowest frames cost less than half of what they did, and it draws nothing while your finger is still.
+- The card drawer is back, rebuilt: every group is a lit shopfront in its own colour. Tap its sign to open all of it.
+- Prefer the old street of signs, or plain A to Z? Choose in Ripperdoc, Apps, or in the drawer's menu.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 

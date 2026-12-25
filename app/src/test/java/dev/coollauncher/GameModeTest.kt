@@ -24,6 +24,7 @@ import dev.coollauncher.system.QuietNight
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.concurrent.ExecutorService
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,8 +65,12 @@ class GameModeTest {
 
     private fun pick(key: String, pkg: String) = prefs.edit().putStringSet(key, setOf(pkg)).commit()
 
-    /** Lets the service's timers and its worker thread run for [s] seconds. */
-    private fun pass(s: Int) = repeat(s * 4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250)); Thread.sleep(4) }
+    /** Lets the service's timers run for [s] seconds, and its worker thread finish what each one asked for. */
+    private fun pass(s: Int) = repeat(s * 4) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+        ReflectionHelpers.getField<ExecutorService>(service.get(), "io").submit {}.get()
+        Thread.sleep(4)
+    }
 
     private fun front(pkg: String) {
         shadowOf(ctx.getSystemService(UsageStatsManager::class.java)).addEvent(pkg, System.currentTimeMillis(), Event.ACTIVITY_RESUMED)

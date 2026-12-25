@@ -25,6 +25,7 @@ import androidx.compose.ui.test.swipe
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.coollauncher.data.AppGroups
 import dev.coollauncher.data.AppInfo
 import dev.coollauncher.data.SwipeSlot
 import java.io.File
@@ -140,6 +141,28 @@ class LauncherSmokeTest {
     }
 
     /** The finger wavers around the point that counts: that used to buzz every time it crossed. */
+    /** With a group open, Back and a pull down belong to the group; only then to the drawer. */
+    @Test fun backClosesAnOpenGroupBeforeTheDrawer() {
+        val vm = ViewModelProvider(compose.activity)[LauncherViewModel::class.java]
+        @Suppress("UNCHECKED_CAST")
+        val apps = LauncherViewModel::class.java.getDeclaredField("_apps").apply { isAccessible = true }.get(vm) as MutableStateFlow<List<AppInfo>>
+        compose.runOnUiThread { apps.value = listOf("Mail", "Docs", "Notes", "Drive", "Sheets", "Zoom").map { Fixtures.app(it, AppGroups.WORK) } }
+        fun back() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        drag(0.5f, 0.8f, 0.5f, 0.4f)
+        until("The drawer did not open on cards") { drawerIsOpen() && sees(AppGroups.WORK) }
+        assertEquals("a card has no names", false, sees("Zoom"))
+        compose.onNodeWithText(AppGroups.WORK).performClick()
+        until("The group did not open") { sees("Zoom") }
+        step(500)
+        drag(0.5f, 0.1f, 0.5f, 0.7f)
+        assertEquals("pulling down closed the drawer under an open group", true, drawerIsOpen())
+        back()
+        until("Back did not close the group") { !sees("Zoom") }
+        assertEquals("Back closed the drawer too", true, drawerIsOpen())
+        back()
+        until("The second Back did not close the drawer") { !drawerIsOpen() }
+    }
+
     @Test fun aSideSwipeTicksOnceAtMost() {
         val view = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
         fun buzzed(): Boolean = (shadowOf(view).lastHapticFeedbackPerformed() != -1).also { ReflectionHelpers.setField(shadowOf(view), "hapticFeedbackPerformed", -1) }

@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.coollauncher.data.Accent
 import dev.coollauncher.data.Backup
+import dev.coollauncher.data.DrawerMode
 import dev.coollauncher.data.NeonClock
 import dev.coollauncher.data.Prefs
 import dev.coollauncher.data.SwipeSlot
@@ -60,6 +61,14 @@ class BackupTest {
         val keys = Regex("""(?:on|text|packages|choice|map|rule)\((?:"([a-z_]+)"|([A-Z][A-Za-z.]+))""")
             .findAll(java.io.File("src/main/java/dev/coollauncher/data/Prefs.kt").readText().substringAfter("// ---- Look ----")).count()
         assertEquals(keys - 3, prefs.saved().size)
+    }
+
+    /** The setting is stored by position: old "Groups" becomes the cards, A to Z stays A to Z. */
+    @Test fun theOldDrawerSettingStillMeansTheSame() {
+        for ((stored, mode) in listOf(null to DrawerMode.Cards, 0 to DrawerMode.Cards, 1 to DrawerMode.AtoZ, 2 to DrawerMode.Signs)) {
+            sp.edit().apply { if (stored == null) remove("drawer_mode") else putInt("drawer_mode", stored) }.commit()
+            assertEquals(mode, prefs.drawerMode.value)
+        }
     }
 
     @Test fun aFriendsCopyKeepsYourSecrets() {

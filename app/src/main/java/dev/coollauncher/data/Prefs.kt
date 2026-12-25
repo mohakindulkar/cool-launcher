@@ -13,7 +13,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-enum class DrawerMode(val label: String) { Groups("Groups"), AtoZ("A–Z") }
+/** Saved by position. Cards took the place of the old "Groups", so whoever had groups gets the cards. */
+enum class DrawerMode(val label: String) {
+    Cards("Cards"), AtoZ("A–Z"), Signs("Signs");
+
+    companion object { val shown = listOf(Cards, Signs, AtoZ) }
+}
 
 /** What the home screen stands on: the living city, or your own wallpaper. */
 enum class Backdrop(val label: String) { City("City"), Wallpaper("My wallpaper") }
@@ -112,7 +117,7 @@ class Prefs(context: Context) {
     val hideNavBar = on("hide_nav_bar", false)
 
     // ---- Apps ----
-    val drawerMode = choice("drawer_mode", DrawerMode.entries, DrawerMode.Groups)
+    val drawerMode = choice("drawer_mode", DrawerMode.entries, DrawerMode.Cards)
     /** Package names hidden from the drawer. */
     val hiddenPackages = packages("hidden_packages")
     val vaultLock = on("vault_lock", true)

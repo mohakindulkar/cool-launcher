@@ -85,12 +85,31 @@ class AppScreenshotTest {
             LocalContext.current,
             CitySpec(1179, 2619, 1000, 3f, 46, SkyPhase.Night, CityWeather.Clear, LocalNeon.current),
         )
-        Drawer(DrawerMode.Groups)
+        Drawer(DrawerMode.Signs)
+    }
+    @Test fun drawerCards() = compose.shoot("drawer_cards") {
+        City.cached = City.paint(LocalContext.current, CitySpec(1179, 2619, 1000, 3f, 46, SkyPhase.Night, CityWeather.Clear, LocalNeon.current))
+        Drawer(DrawerMode.Cards)
+    }
+    @Test fun drawerCardsOwnIcons() = compose.shoot("drawer_cards_native", glyphs = false) { Drawer(DrawerMode.Cards) }
+    /** Tap a card's sign: the whole group opens over it, and Back puts it away again. */
+    @Test fun drawerCardOpens() {
+        compose.shoot("drawer_card_open") { CompositionLocalProvider(LocalWaiting provides ids("WhatsApp", "Zoom")) { Drawer(DrawerMode.Cards) } }
+        compose.onNodeWithText("Zoom").assertDoesNotExist()
+        compose.onNodeWithText("Work").performClick()
+        compose.mainClock.advanceTimeBy(80)
+        compose.onRoot().captureRoboImage("$SHOTS/drawer_card_opening.png")
+        compose.mainClock.advanceTimeBy(900)
+        compose.onRoot().captureRoboImage("$SHOTS/drawer_card_open.png")
+        compose.onNodeWithText("Zoom").assertExists()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Zoom").assertDoesNotExist()
     }
     @org.junit.After fun dropCity() { City.cached = null }
     @Test fun drawerAtoZ() = compose.shoot("drawer_az", glyphs = false) { Drawer(DrawerMode.AtoZ) }
     @Test fun drawerSearch() {
-        compose.shoot("drawer_search") { Drawer(DrawerMode.Groups) }
+        compose.shoot("drawer_search") { Drawer(DrawerMode.Signs) }
         compose.onNode(hasSetTextAction()).performTextInput("ca")
         compose.mainClock.advanceTimeBy(800)
         compose.onRoot().captureRoboImage("$SHOTS/drawer_search.png")
@@ -99,7 +118,7 @@ class AppScreenshotTest {
     }
 
     @Test fun drawerUnfold() {
-        compose.shoot("drawer_unfold") { Drawer(DrawerMode.Groups) }
+        compose.shoot("drawer_unfold") { Drawer(DrawerMode.Signs) }
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(26)
         compose.mainClock.advanceTimeBy(600)
         compose.onNodeWithText("Zoom").assertDoesNotExist()
@@ -111,7 +130,7 @@ class AppScreenshotTest {
 
     /** Sheets and dialogs live in their own window, so capture that one. */
     private fun dialog(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
-        compose.shoot(name) { Drawer(DrawerMode.Groups); content() }
+        compose.shoot(name) { Drawer(DrawerMode.Signs); content() }
         val roots = compose.onAllNodes(isRoot())
         roots[roots.fetchSemanticsNodes().size - 1].captureRoboImage("$SHOTS/$name.png")
     }
@@ -152,7 +171,7 @@ class AppScreenshotTest {
             CompositionLocalProvider(
                 LocalWaiting provides ids("WhatsApp", "Gmail", "Zoom"),
                 LocalShortcuts provides source,
-            ) { Drawer(DrawerMode.Groups) }
+            ) { Drawer(DrawerMode.Signs) }
         }
         compose.onAllNodesWithText("WhatsApp")[0].performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(900)
@@ -168,7 +187,7 @@ class AppScreenshotTest {
         val actions = DrawerActions({ _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, onSearchWeb = { web = it }, onCopy = { copied = it },
             people = { if (it.startsWith("ca")) listOf(Person("Cara Lin", "98765 43210"), Person("Office Cab", "080 1234")) else emptyList() },
             onCall = { called = it.name }, onOfferContacts = null)
-        compose.shoot("search_people") { AppDrawer(sample.flatMap { (g, n) -> n.map { Fixtures.app(it, g) } }, emptyList(), DrawerMode.Groups, false, emptySet(), actions) }
+        compose.shoot("search_people") { AppDrawer(sample.flatMap { (g, n) -> n.map { Fixtures.app(it, g) } }, emptyList(), DrawerMode.Signs, false, emptySet(), actions) }
         val field = compose.onNode(hasSetTextAction())
         fun type(t: String) { field.performTextReplacement(t); compose.mainClock.advanceTimeBy(1000); compose.waitForIdle(); compose.mainClock.advanceTimeBy(500) }
         type("ca")

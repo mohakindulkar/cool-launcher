@@ -1,11 +1,11 @@
 {
-  "versionCode": 46,
-  "versionName": "0.7.14",
-  "sizeBytes": 2960920,
-  "notes": "The app switcher is a chrome spine",
+  "versionCode": 47,
+  "versionName": "0.7.15",
+  "sizeBytes": 2977308,
+  "notes": "The card drawer is back, rebuilt",
   "changes": [
-    "It arches towards your finger and draws a blade with the app's name; slide fast and it leaves afterimages",
-    "New guides on the screen edges: the same spine, folded away, in your accent colour",
-    "Nothing is redrawn while your finger is still"
+    "Every group is a lit shopfront in its own colour, two to a row",
+    "Tap a group's sign and all of it opens, with names; hold the sign to rename it",
+    "Three drawers to choose from: Cards, Signs and A–Z, in Ripperdoc under Apps"
   ]
 }

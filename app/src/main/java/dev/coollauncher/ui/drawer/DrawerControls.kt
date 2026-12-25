@@ -256,9 +256,9 @@ internal fun SearchBar(
                 Icon(Icons.Rounded.MoreVert, contentDescription = "Drawer options", tint = c.text)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = MaterialTheme.shapes.large) {
-                DropdownMenuItem(
-                    text = { Text(if (mode == DrawerMode.Groups) "Sort A to Z" else "Group by kind") },
-                    onClick = { menu = false; actions.onMode(if (mode == DrawerMode.Groups) DrawerMode.AtoZ else DrawerMode.Groups) },
+                for (other in DrawerMode.shown - mode) DropdownMenuItem(
+                    text = { Text(when (other) { DrawerMode.Cards -> "Show as cards"; DrawerMode.Signs -> "Show as signs"; DrawerMode.AtoZ -> "Sort A to Z" }) },
+                    onClick = { menu = false; actions.onMode(other) },
                 )
                 DropdownMenuItem(text = { Text("Vault (hidden apps)") }, onClick = { menu = false; actions.onShowHidden() })
                 DropdownMenuItem(text = { Text("Ripperdoc (settings)") }, onClick = { menu = false; actions.onOpenSettings() })

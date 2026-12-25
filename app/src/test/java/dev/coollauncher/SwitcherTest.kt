@@ -98,7 +98,11 @@ class SwitcherTest {
         addIntentFilterForActivity(main, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
     }
 
-    private fun pass(ms: Long) = repeat((ms / 50).toInt()) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)); Thread.sleep(5) }
+    /** The clock here is a fake one, so each step waits for the real thread that reads Recents, or a busy machine would make it look slow. */
+    private fun pass(ms: Long) = repeat((ms / 50).toInt()) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        ReflectionHelpers.getField<ExecutorService>(bar, "switching").submit {}.get()
+    }
 
     private fun touch(action: Int, up: Float) {
         val strip = ReflectionHelpers.getField<HandleView>(bar, "handleView")

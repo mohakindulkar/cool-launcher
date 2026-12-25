@@ -3,6 +3,14 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.15
+
+- **The card drawer is back, rebuilt.** Each group is a lit shopfront in its own colour, two to a row: three
+  apps to tap straight away and the rest as small signs. Tap a group's sign and the whole group tears open out
+  of its card, with names.
+- **Three drawers to choose from.** Cards (the default), Signs (the drawer up to 0.7.14) and A to Z, in
+  Ripperdoc under Apps or in the drawer's own menu.
+
 ## 0.7.14
 
 - **The app switcher is a chrome spine.** One vertebra per recent app, Home at the tail. It arches towards
