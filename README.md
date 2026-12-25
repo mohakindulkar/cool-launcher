@@ -3,6 +3,8 @@
 A cyberpunk Android home screen, built with Jetpack Compose. High tech, low life: the city on
 your home screen is run by your phone, and everything in it wants something from you.
 
+### [⬇ Download the latest APK](https://github.com/mohakindulkar/cool-launcher/raw/claude/ecstatic-keller-eerrwb/dist/CoolLauncher.apk)
+
 <p>
   <img src="docs/home_night_rain.webp" width="180" alt="Home at night: health and RAM panel, clock, hologram ad, corporate tower over the slums, music deck">
   <img src="docs/home_critical.webp" width="180" alt="Battery critical: everything turns crimson with hazard stripes">
@@ -19,7 +21,7 @@ Everything before it is in the [changelog](CHANGELOG.md).
 
 ## Install
 
-1. Install [`dist/CoolLauncher.apk`](dist/CoolLauncher.apk).
+1. Download [`CoolLauncher.apk`](https://github.com/mohakindulkar/cool-launcher/raw/claude/ecstatic-keller-eerrwb/dist/CoolLauncher.apk), open it, and allow installs from your browser if Android asks.
 2. Press Home and choose **Cool Launcher**, or long-press the home screen → **Make default**.
 3. Allow **notification access** from the music card so it can show what's playing.
    The dots use it too. The launcher looks at which app has a notification, never at what it says.
