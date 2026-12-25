@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
+import dev.coollauncher.data.Accent
 import dev.coollauncher.data.AppRepository
 import dev.coollauncher.data.EdgeHandle
 import dev.coollauncher.data.UnlockFx
@@ -281,7 +282,7 @@ class EdgeBarService : Service() {
     private fun showTasks(items: List<EdgeItem>) {
         ui.items = items
         ui.usingShizuku = true
-        ui.hint = if (items.size == 1) "NO APPS OPEN" else null
+        ui.hint = if (items.size == 1) "No apps open" else null
     }
 
     private fun noteShizukuError(e: Throwable) {
@@ -473,9 +474,11 @@ class EdgeBarService : Service() {
         val on = prefs.getBoolean(EdgeSwitch.ENABLED, true) && !screenLocked && portrait
         val style = EdgeHandle.entries.getOrElse(prefs.getInt("edge_handle", EdgeHandle.Subtle.ordinal)) { EdgeHandle.Subtle }
         val alpha = when (style) { EdgeHandle.Visible -> 0.85f; EdgeHandle.Subtle -> 0.3f; EdgeHandle.Hidden -> 0f }
+        val accent = Accent.entries.getOrElse(prefs.getInt("accent", Accent.Auto.ordinal)) { Accent.Auto }
         fun apply(view: HandleView?, params: WindowManager.LayoutParams?, enabled: Boolean) {
             if (view == null || params == null) return
             view.alphaLevel = alpha
+            view.accent = accent
             view.visibility = if (enabled) View.VISIBLE else View.GONE
             params.flags = if (enabled) params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             else params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
@@ -534,15 +537,15 @@ class EdgeBarService : Service() {
         else {
             ui.items = listOf(homeItem()) + recentWithoutShizuku()
             ui.usingShizuku = false
-            ui.hint = if (ready) "SHIZUKU: NO ANSWER" else "NO SHIZUKU: GESTURES NEED IT"
+            ui.hint = if (ready) "Shizuku isn't answering" else "Back needs Shizuku"
         }
         ui.active = true
     }
 
-    /** dy < 0 means the finger moved up. Each 46dp is one app. */
+    /** dy < 0 means the finger moved up. Each [SLOT] is one app. */
     fun updateSwitch(dy: Float) {
         val apps = ui.items.size - 1 // excluding Home
-        val step = dp(46f)
+        val step = dp(SLOT)
         val next = (-dy / step).roundToInt().coerceIn(-1, (apps - 1).coerceAtLeast(0))
         ui.selected = next
     }
@@ -550,6 +553,7 @@ class EdgeBarService : Service() {
     fun commitSwitch() {
         val sel = ui.selected
         val item = ui.items.getOrNull(sel + 1)
+        ui.switched = item != null && (sel != 0 || ui.zeroLaunches)
         ui.active = false
         hidePanelSoon()
         when {
@@ -588,7 +592,7 @@ class EdgeBarService : Service() {
         if (ShizukuTasks.launch(activity) == null) main.post { launchPackage(pkg) }
     }
 
-    fun cancelSwitch() { ui.active = false; hidePanelSoon() }
+    fun cancelSwitch() { ui.switched = false; ui.active = false; hidePanelSoon() }
 
     /** Brings an app's task to the front by starting its launcher activity. */
     private fun launchPackage(pkg: String) {

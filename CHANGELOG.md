@@ -3,6 +3,17 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.14
+
+- **The app switcher is a chrome spine.** One vertebra per recent app, Home at the tail. It arches towards
+  the app beside your finger, which draws a blade with its name. Slide fast and it leaves afterimages; let
+  go and the blade flies across.
+- **Lit means go.** The app you're already in shows a hollow blade, because letting go there changes nothing.
+- **New guides on the screen edges.** The same spine folded away, in your own accent colour. They tuck in
+  while the switcher is out.
+- **Steadier.** One canvas instead of dozens of parts: a normal frame costs about what it did, the slowest
+  ones less than half. Nothing is redrawn while your finger is still.
+
 ## 0.7.13
 
 - **Backup and restore.** One file with every setting: swipe apps, groups, hidden apps, games, colours.

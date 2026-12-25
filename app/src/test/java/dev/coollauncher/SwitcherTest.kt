@@ -127,6 +127,16 @@ class SwitcherTest {
         assertEquals(listOf(1), tasks.asked.toList())
     }
 
+    /** The blade flies only when letting go really opens something. */
+    @Test fun theBladeFliesOnlyWhenSomethingOpens() {
+        slide(1); letGo(); assertEquals("switched to an app", true, bar.ui.switched)
+        assertEquals(false, EdgeBarService.homeInFront)
+        slide(0); letGo(); assertEquals("let go on the app you're in", false, bar.ui.switched)
+        slide(1); bar.cancelSwitch(); assertEquals("turned into Back", false, bar.ui.switched); letGo()
+        tasks.open = emptyList(); pass(200)
+        slide(1); letGo(); assertEquals("nothing open", false, bar.ui.switched)
+    }
+
     @Test fun afterClearingRamNothingIsListed() {
         val usage = shadowOf(ctx.getSystemService(UsageStatsManager::class.java))
         for (pkg in listOf("app.a", "app.b", "app.c")) usage.addEvent(pkg, System.currentTimeMillis() - 60_000, Event.ACTIVITY_RESUMED)

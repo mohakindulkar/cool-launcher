@@ -2,31 +2,31 @@ package dev.coollauncher.edge
 
 import android.annotation.SuppressLint
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import dev.coollauncher.data.Accent
 import dev.coollauncher.system.softTick
 import kotlin.math.abs
 import kotlin.math.hypot
 
-/** The thin touch strip. Draws a small pill so you can find it. */
+/** The thin touch strip. Draws a small mark so you can find it. */
 @SuppressLint("ViewConstructor")
 internal class HandleView(private val service: EdgeBarService, private val fromLeft: Boolean) : View(service) {
     var alphaLevel = 0.3f
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = runCatching { service.getColor(android.R.color.system_accent1_200) }.getOrDefault(0xFFC3D88A.toInt())
-    }
+    var accent = Accent.Auto
+    private val mark = HandleMark(service.dp(1f))
     private val slop = ViewConfiguration.get(service).scaledTouchSlop.toFloat()
     private val holdMs = 420L
     private var x0 = 0f
     private var y0 = 0f
-    private var axis = 0 // 0 undecided, 1 vertical, 2 horizontal, 3 held
+    /** 0 undecided, 1 vertical, 2 horizontal, 3 held. */
+    private var axis = 0
+        set(v) { if ((v == 1) != (field == 1)) invalidate(); field = v }
     private var ticked = false
     private val hold = Runnable {
         if (axis == 0) {
@@ -61,15 +61,9 @@ internal class HandleView(private val service: EdgeBarService, private val fromL
         }
     }
 
+    // Folded away while the spine it stands for is out.
     override fun onDraw(canvas: Canvas) {
-        if (alphaLevel <= 0f) return
-        paint.alpha = (alphaLevel * 255).toInt()
-        val w = service.dp(4f)
-        // The visible pill stays its old size; the touch area around it is much taller.
-        val h = resources.displayMetrics.heightPixels * 0.13f
-        val left = if (fromLeft) service.dp(3f) else width - w - service.dp(3f)
-        val top = (height - h) / 2f
-        canvas.drawRoundRect(RectF(left, top, left + w, top + h), w, w, paint)
+        if (axis != 1) mark.draw(canvas, width, height, resources.displayMetrics.heightPixels * 0.13f, fromLeft, accent, alphaLevel)
     }
 
     private var velocity: VelocityTracker? = null

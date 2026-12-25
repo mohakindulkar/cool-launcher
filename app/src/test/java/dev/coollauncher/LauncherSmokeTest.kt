@@ -226,6 +226,7 @@ class LauncherSmokeTest {
             step(900); compose.onRoot().performTouchInput { up() }; step(900)
             until("Settings did not open") { sees("Ripperdoc") }
             compose.onNodeWithText("System").performClick(); step(500)
+            until("The System tab did not open") { sees("Back up") }
         }
         openSystem()
         sp.edit().putInt("accent", 1).putString("swipe_apps", "LeftTop=a.game").commit()

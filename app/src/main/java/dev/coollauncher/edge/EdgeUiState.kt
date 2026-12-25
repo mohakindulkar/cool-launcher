@@ -16,6 +16,8 @@ class EdgeUiState {
     var anchorY by mutableFloatStateOf(0f)
     var items by mutableStateOf(listOf<EdgeItem>())
     var selected by mutableIntStateOf(0)
+    /** Whether letting go of the rail went somewhere. */
+    var switched by mutableStateOf(false)
     /** A finger is pulling Back: how far in px, whether letting go would fire it, where it began and where it is. */
     var backHeld by mutableStateOf(false)
     var backPull by mutableFloatStateOf(0f)

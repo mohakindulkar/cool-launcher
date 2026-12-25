@@ -12,10 +12,11 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_groups.webp" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
-## What's new in 0.7.13
+## What's new in 0.7.14
 
-- Backup and restore: every setting in one file, for a new phone or a reinstall. Ripperdoc, System, Memory shard.
-- Give a friend your setup: the same file without your hidden apps or your weather district.
+- The app switcher is a chrome spine that arches towards your finger and draws a blade with the app's name.
+- New guides on the screen edges: the same spine, folded away, in your accent colour.
+- Its slowest frames cost less than half of what they did, and it draws nothing while your finger is still.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 

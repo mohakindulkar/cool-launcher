@@ -1,11 +1,11 @@
 {
-  "versionCode": 45,
-  "versionName": "0.7.13",
-  "sizeBytes": 2960924,
-  "notes": "Back up your whole setup to one file, and put it back",
+  "versionCode": 46,
+  "versionName": "0.7.14",
+  "sizeBytes": 2960920,
+  "notes": "The app switcher is a chrome spine",
   "changes": [
-    "Every setting in one file, for a new phone or a reinstall: Ripperdoc, System, Memory shard",
-    "Your fingerprint is asked first when hidden apps are in it",
-    "Give a friend your setup, without your hidden apps or your weather district"
+    "It arches towards your finger and draws a blade with the app's name; slide fast and it leaves afterimages",
+    "New guides on the screen edges: the same spine, folded away, in your accent colour",
+    "Nothing is redrawn while your finger is still"
   ]
 }
