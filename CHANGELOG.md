@@ -3,6 +3,14 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.12
+
+- **Back is a monowire now.** You pull a live wire off the screen edge. Current runs along it to an arrow
+  plate, which follows your finger up and down and lights when letting go means Back.
+- **Letting go has an ending.** The plate snaps home through its own afterimages and the wire rings. Pull
+  too little and it just falls slack.
+- **It no longer misleads you.** Back fired at 44 dp of pull but only looked ready at 56.
+
 ## 0.7.11
 
 - **The app switcher shows what's open now.** It reads the list the moment your finger lands. It used to

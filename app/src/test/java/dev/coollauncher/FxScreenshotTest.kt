@@ -30,7 +30,6 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import dev.coollauncher.edge.EdgeItem
 import dev.coollauncher.edge.EdgePanel
 import dev.coollauncher.edge.EdgeUiState
-import dev.coollauncher.edge.NeonBack
 import dev.coollauncher.edge.NeonRail
 import dev.coollauncher.system.Air
 import dev.coollauncher.system.Forecast
@@ -78,8 +77,24 @@ class FxScreenshotTest {
     @Test fun edgeRail() = compose.shoot("edge_rail") { Box(Modifier.fillMaxSize()) { NeonRail(rail(false), 1f) } }
     /** Through the real panel the overlay service shows, theme and all. */
     @Test fun edgeRailLeft() = compose.shoot("edge_rail_left") { EdgePanel(rail(true, "Open recents once to sync")) }
-    @Test fun backHalf() = compose.shoot("edge_back_half") { Box(Modifier.fillMaxSize()) { NeonBack(0.6f, 1100f, false) } }
-    @Test fun backArmed() = compose.shoot("edge_back_armed") { Box(Modifier.fillMaxSize()) { NeonBack(1f, 1100f, true) } }
+    /** A whole Back gesture through the real panel, one picture per 60 Hz frame: pull [to] dp in while drifting up, hold, let go. */
+    private fun back(name: String, to: Float, fromLeft: Boolean, light: Boolean = false) {
+        val ui = EdgeUiState().apply { backAnchorY = 1300f; backY = 1300f; backFromLeft = fromLeft }
+        compose.mainClock.autoAdvance = false
+        compose.setContent { Box(Modifier.fillMaxSize()) { Fixtures.Wallpaper { if (light) Box(Modifier.fillMaxSize().background(Color.White)) }; EdgePanel(ui) } }
+        val pull = 16
+        repeat(58) { i ->
+            compose.runOnUiThread {
+                if (i < pull) ui.apply { backPull = to * 3f * (i + 1) / pull; backArmed = backPull > 44 * 3f; backY = 1300f - 8f * i; backHeld = true }
+                if (i == 26) ui.apply { backFired = backArmed; backHeld = false }
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onRoot().captureRoboImage("$SHOTS/back/${name}_%02d.png".format(i))
+        }
+    }
+    @Test fun backFires() = back("fire", 62f, false)
+    @Test fun backFiresLeft() = back("left", 62f, true, light = true)
+    @Test fun backTooShort() = back("short", 32f, false)
 
     private fun reveal(p: Float, fromLeft: Boolean, name: String) = compose.shoot(name) {
         Box(Modifier.fillMaxSize()) {

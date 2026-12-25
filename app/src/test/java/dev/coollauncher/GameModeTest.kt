@@ -138,9 +138,21 @@ class GameModeTest {
         val dp = ctx.resources.displayMetrics.density
         buzzed()
         at(MotionEvent.ACTION_DOWN, 0f, 500f)
-        val felt = listOf(20, 60, 30, 60, 30).map { at(MotionEvent.ACTION_MOVE, it * dp, 500f); buzzed() }
+        val ui = service.get().ui
+        val lit = mutableListOf<Boolean>()
+        val felt = listOf(20, 60, 30, 60, 30).map { at(MotionEvent.ACTION_MOVE, it * dp, 500f); lit += ui.backArmed; buzzed() }
         at(MotionEvent.ACTION_CANCEL, 0f, 500f)
         assertEquals(listOf(false, true, false, false, false), felt)
+        assertEquals("the plate must light exactly while letting go means Back", listOf(false, true, false, true, false), lit)
+        assertFalse(ui.backHeld || ui.backFired)
+        // It fires at 45 dp and not at 43, and the picture ends the same way.
+        for ((dpIn, fires) in listOf(43 to false, 45 to true)) {
+            at(MotionEvent.ACTION_DOWN, 0f, 500f); at(MotionEvent.ACTION_MOVE, dpIn * dp, 540f)
+            assertTrue(ui.backHeld && ui.backArmed == fires && ui.backY == 540f)
+            at(MotionEvent.ACTION_UP, dpIn * dp, 540f)
+            assertEquals(fires, ui.backFired); assertFalse(ui.backHeld)
+        }
+        buzzed()
         at(MotionEvent.ACTION_DOWN, 0f, 900f)
         for (y in 1..8) at(MotionEvent.ACTION_MOVE, 0f, 900f - y * 46 * dp)
         assertFalse(buzzed())

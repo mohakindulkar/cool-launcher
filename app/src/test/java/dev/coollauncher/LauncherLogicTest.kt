@@ -1,5 +1,6 @@
 package dev.coollauncher
 
+import dev.coollauncher.edge.BackWire
 import dev.coollauncher.system.RamCleaner
 import android.app.Notification
 import android.content.Context
@@ -183,5 +184,29 @@ class LauncherLogicTest {
         assertEquals("com.android.launcher3", RamCleaner.idleStockHome(coolIsHome = true, neverClear = emptySet()))
         assertEquals(null, RamCleaner.idleStockHome(coolIsHome = false, neverClear = emptySet()))
         assertEquals(null, RamCleaner.idleStockHome(coolIsHome = true, neverClear = setOf("com.android.launcher3")))
+    }
+
+    /** Back's wire: still when the finger is still, gone soon after it lets go, and never past the strip's canvas. */
+    @Test fun theBackWireSettlesAndEnds() {
+        for (fire in listOf(true, false)) {
+            val w = BackWire().apply { grab() }
+            val pull = if (fire) 70f else 40f
+            var far = 0f
+            repeat(90) { w.step(1 / 60f, pull, fire, 400f, 430f); far = maxOf(far, w.x) }
+            assertFalse("still drawing under a still finger", w.step(1 / 60f, pull, fire, 400f, 430f))
+            assertTrue("$far", far < 105f && w.x > pull)
+            assertEquals(430f, w.y, 1f)
+            assertEquals(if (fire) 1f else 0f, w.lit, 0.01f)
+            assertEquals(fire, w.charge == 1f)
+            w.letGo(fire)
+            var frames = 0
+            while (w.live && frames < 200) { w.step(1 / 60f, 0f, false, 0f, 0f); frames++; assertTrue(w.x.isFinite() && w.x in 0f..far) }
+            assertTrue("$frames frames", frames in 10..28)
+        }
+        // Caught mid-snap, it carries on from where it is.
+        val w = BackWire().apply { grab(); repeat(30) { step(1 / 60f, 60f, true, 400f, 400f) }; letGo(true); step(1 / 60f, 0f, false, 0f, 0f) }
+        val x = w.x
+        w.grab(); w.step(0.001f, 60f, true, 400f, 400f)
+        assertEquals(x, w.x, 3f)
     }
 }

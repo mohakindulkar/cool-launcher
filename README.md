@@ -12,10 +12,10 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_groups.webp" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
-## What's new in 0.7.11
+## What's new in 0.7.12
 
-- The app switcher shows what's open right now, including apps you just used, and is empty after clearing RAM.
-- One slide is enough: if Android ignores a switch, the launcher notices and opens the app anyway.
+- Back is a monowire now: a live wire you pull off the screen edge, with an arrow that follows your finger.
+- The arrow lights exactly when letting go means Back, then snaps home through its own afterimages.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 

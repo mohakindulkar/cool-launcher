@@ -15,9 +15,6 @@ import dev.coollauncher.system.softTick
 import kotlin.math.abs
 import kotlin.math.hypot
 
-/** How far you pull in before Back will fire on release. */
-private const val BACK_ARM_DP = 44f
-
 /** The thin touch strip. Draws a small pill so you can find it. */
 @SuppressLint("ViewConstructor")
 internal class HandleView(private val service: EdgeBarService, private val fromLeft: Boolean) : View(service) {
@@ -87,9 +84,10 @@ internal class HandleView(private val service: EdgeBarService, private val fromL
 
     private fun moveBack(e: MotionEvent) {
         val pulled = pulled(e)
-        service.updateBack((pulled / service.dp(72f)).coerceIn(0f, 1.2f), y0, fromLeft)
+        val armed = pulled > service.dp(BACK_ARM_DP)
+        service.updateBack(pulled.coerceAtLeast(0f), armed, y0, e.rawY, fromLeft)
         // Felt once, when letting go would mean Back.
-        if (pulled > service.dp(BACK_ARM_DP) && !ticked) { ticked = true; softTick(this) }
+        if (armed && !ticked) { ticked = true; softTick(this) }
     }
 
     @SuppressLint("ClickableViewAccessibility")

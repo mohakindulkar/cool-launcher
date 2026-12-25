@@ -1,12 +1,11 @@
 {
-  "versionCode": 43,
-  "versionName": "0.7.11",
+  "versionCode": 44,
+  "versionName": "0.7.12",
   "sizeBytes": 2944540,
-  "notes": "The app switcher shows the right apps and opens them first time",
+  "notes": "Back is a monowire you pull off the screen edge",
   "changes": [
-    "Apps you just opened are always in the list",
-    "Nothing left over after clearing RAM",
-    "If Android ignores a switch, the launcher notices and opens the app anyway",
-    "The phone's Settings app shows up too"
+    "The arrow follows your finger and lights exactly when letting go means Back",
+    "Letting go has an ending: it snaps home through its own afterimages",
+    "Pull too little and it just falls slack"
   ]
 }

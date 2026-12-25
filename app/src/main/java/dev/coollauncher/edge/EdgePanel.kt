@@ -24,14 +24,14 @@ fun EdgePanel(ui: EdgeUiState) {
     val context = LocalContext.current
     val sp = remember { context.getSharedPreferences("launcher", 0) }
     // Re-read when a gesture starts (the switcher opening or a back swipe), so settings changes apply.
-    val gesture = ui.active || ui.backProgress > 0f
+    val gesture = ui.active || ui.backHeld
     val accent = remember(gesture) { Accent.entries.getOrElse(sp.getInt("accent", Accent.Auto.ordinal)) { Accent.Auto } }
     val mode = remember(gesture) { neonModeFor(phoneStateNow(context), LocalTime.now().hour) }
     NeonTheme(accent, mode) {
         Box(Modifier.fillMaxSize()) {
             val appear by animateFloatAsState(if (ui.active) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 620f), label = "rail")
             if (appear > 0.01f && ui.items.isNotEmpty()) NeonRail(ui, appear)
-            if (ui.backProgress > 0.01f) NeonBack(ui.backProgress, ui.backAnchorY, ui.backFromLeft)
+            NeonBack(ui)
         }
     }
 }

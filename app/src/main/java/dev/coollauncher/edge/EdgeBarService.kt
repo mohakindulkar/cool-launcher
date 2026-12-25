@@ -320,6 +320,7 @@ class EdgeBarService : Service() {
         leftView = null; leftParams = null
         panelView = null
         ui.active = false
+        ui.backHeld = false
         ui.items = emptyList()
     }
 
@@ -596,16 +597,20 @@ class EdgeBarService : Service() {
         runCatching { startActivity(intent) }
     }
 
-    fun updateBack(progress: Float, anchorY: Float, fromLeft: Boolean = false) {
+    fun updateBack(pull: Float, armed: Boolean, anchorY: Float, y: Float, fromLeft: Boolean) {
         showPanel()
         ui.backFromLeft = fromLeft
         ui.backAnchorY = anchorY
-        ui.backProgress = progress
+        ui.backY = y
+        ui.backPull = pull
+        ui.backArmed = armed
+        ui.backHeld = true
     }
 
     fun endBack(commit: Boolean) {
         if (commit) key(KeyEvent.KEYCODE_BACK)
-        ui.backProgress = 0f
+        ui.backFired = commit
+        ui.backHeld = false
         if (!ui.active) hidePanelSoon()
     }
 

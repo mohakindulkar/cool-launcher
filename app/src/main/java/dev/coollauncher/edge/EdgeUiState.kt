@@ -16,8 +16,14 @@ class EdgeUiState {
     var anchorY by mutableFloatStateOf(0f)
     var items by mutableStateOf(listOf<EdgeItem>())
     var selected by mutableIntStateOf(0)
-    var backProgress by mutableFloatStateOf(0f)
+    /** A finger is pulling Back: how far in px, whether letting go would fire it, where it began and where it is. */
+    var backHeld by mutableStateOf(false)
+    var backPull by mutableFloatStateOf(0f)
+    var backArmed by mutableStateOf(false)
     var backAnchorY by mutableFloatStateOf(0f)
+    var backY by mutableFloatStateOf(0f)
+    /** Whether the last pull ended in Back. */
+    var backFired by mutableStateOf(false)
     var backFromLeft by mutableStateOf(false)
     var railFromLeft by mutableStateOf(false)
     var usingShizuku by mutableStateOf(false)
