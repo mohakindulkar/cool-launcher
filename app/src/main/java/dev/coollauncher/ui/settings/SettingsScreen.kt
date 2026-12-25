@@ -129,6 +129,9 @@ interface SettingsActions {
     fun allowInstalls() {}
     fun testBack() {}
     fun restart() {}
+    fun saveBackup() {}
+    fun saveSetup() {}
+    fun pickBackup() {}
 }
 
 enum class SettingsTab(val label: String, val icon: ImageVector) {
@@ -400,6 +403,13 @@ private fun SystemTab(state: SettingsState, actions: SettingsActions) {
         "Bars react to sound",
         if (state.mic) "Allowed" else "Needs the microphone permission to read the phone's audio output. Nothing is recorded. Without it the bars move on their own.",
     ) { if (!state.mic) Act("Allow", onClick = actions::askMic) }
+
+    Label("Memory shard (backup)")
+    Item("Back up my settings", "Swipe apps, groups, hidden apps, games, colours: everything, in one file. Keep it somewhere safe, like Drive.") {
+        Act("Back up", onClick = actions::saveBackup)
+    }
+    Item("Restore", "Puts a saved file back. Apps you haven't installed yet fall into place once you do.") { Act("Pick file", onClick = actions::pickBackup) }
+    Item("Give a friend your setup", "The same file without your hidden apps or your weather district.") { Act("Save copy", onClick = actions::saveSetup) }
 
     Label("Reboot")
     Item("Restart Cool Launcher", "Closes the launcher and the edge bar and starts them fresh. Try this first if something stops working.") {

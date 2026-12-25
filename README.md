@@ -12,10 +12,10 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_groups.webp" width="180" alt="App drawer: groups under bilingual neon signs">
 </p>
 
-## What's new in 0.7.12
+## What's new in 0.7.13
 
-- Back is a monowire now: a live wire you pull off the screen edge, with an arrow that follows your finger.
-- The arrow lights exactly when letting go means Back, then snaps home through its own afterimages.
+- Backup and restore: every setting in one file, for a new phone or a reinstall. Ripperdoc, System, Memory shard.
+- Give a friend your setup: the same file without your hidden apps or your weather district.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 

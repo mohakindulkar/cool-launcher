@@ -99,6 +99,7 @@ import dev.coollauncher.ui.neon.neonTear
 import dev.coollauncher.ui.neon.powerOffScale
 import dev.coollauncher.ui.neon.powerOffTear
 import dev.coollauncher.ui.neon.rememberHour
+import java.time.LocalDate
 import kotlinx.coroutines.delay
 
 /** Back to front: home, the sideways swipe's sign, the drawer, then settings and sheets. */
@@ -164,8 +165,15 @@ private fun AnswerAndroid(ui: LauncherUi) {
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.onResume() }
     val home = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { vm.onResume() }
     val contacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ui.contactsOn = it; vm.prefs.contactsAsked.set(true) }
+    // One question each, so an answer that arrives after a restart still knows which file it's for.
+    val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let { ui.writeBackup(it, forFriend = false) } }
+    val setup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let { ui.writeBackup(it, forFriend = true) } }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(ui::readBackup) }
     val context = LocalContext.current
     LaunchedEffect(ui) {
+        ui.onSaveBackup = { backup.launch("cool-launcher-backup-${LocalDate.now()}.json") }
+        ui.onSaveSetup = { setup.launch("cool-launcher-setup.json") }
+        ui.onPickBackup = { restore.launch(arrayOf("*/*")) } // file apps disagree on what a .json is
         ui.onAskMic = { mic.launch(Manifest.permission.RECORD_AUDIO) }
         ui.onAskHome = { home.launch(SystemActions.homeRoleIntent(context)) }
         ui.onAskContacts = { contacts.launch(Manifest.permission.READ_CONTACTS) }

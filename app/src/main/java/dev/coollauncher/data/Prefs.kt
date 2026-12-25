@@ -1,5 +1,6 @@
 package dev.coollauncher.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.Composable
@@ -59,17 +60,37 @@ class Prefs(context: Context) {
         }
     }
 
+    /** Every setting a backup carries, with what a stored value must look like. Android crashes on a value of the wrong type. */
+    private val rules = LinkedHashMap<String, (Any) -> Boolean>()
+    private fun rule(key: String, ok: (Any) -> Boolean) = key.also { if (it !in PHONE_ONLY) rules[it] = ok }
+
+    /** What's stored for each of them; null is a setting never touched. */
+    internal fun saved(): Map<String, Any?> = sp.all.let { all -> rules.mapValues { (key, _) -> all[key] } }
+    internal fun accepts(key: String, value: Any?): Boolean = rules[key]?.let { ok -> value == null || ok(value) } == true
+
+    /** Puts a backup in place, on disk before it returns. The launcher has to restart to see it. */
+    @SuppressLint("ApplySharedPref")
+    fun restore(b: Backup): Boolean = sp.edit().apply {
+        for ((key, v) in b.settings) when (v) {
+            null -> remove(key)
+            is Boolean -> putBoolean(key, v)
+            is Int -> putInt(key, v)
+            is String -> putString(key, v)
+            is Set<*> -> putStringSet(key, v.mapTo(HashSet()) { it as String })
+        }
+    }.commit()
+
     private fun <T> pref(initial: T, write: SharedPreferences.Editor.(T) -> Unit) = Pref(initial) { v -> sp.edit { write(v) } }
-    private fun on(key: String, default: Boolean) = pref(sp.getBoolean(key, default)) { putBoolean(key, it) }
-    private fun text(key: String) = pref(sp.getString(key, "")!!) { putString(key, it) }
-    private fun packages(key: String) = pref(sp.getStringSet(key, emptySet())!!.toSet()) { putStringSet(key, it) }
+    private fun on(key: String, default: Boolean) = rule(key) { it is Boolean }.let { pref(sp.getBoolean(key, default)) { putBoolean(key, it) } }
+    private fun text(key: String) = rule(key) { it is String }.let { pref(sp.getString(key, "")!!) { putString(key, it) } }
+    private fun packages(key: String) = rule(key) { v -> v is Set<*> && v.all { it is String } }.let { pref(sp.getStringSet(key, emptySet())!!.toSet()) { putStringSet(key, it) } }
     private fun <E : Enum<E>> choice(key: String, entries: List<E>, default: E) =
-        pref(entries.getOrElse(sp.getInt(key, default.ordinal)) { default }) { putInt(key, it.ordinal) }
+        rule(key) { it is Int && it in entries.indices }.let { pref(entries.getOrElse(sp.getInt(key, default.ordinal)) { default }) { putInt(key, it.ordinal) } }
 
     /** "a=b" lines; keys and values never contain newlines or '='. */
-    private fun map(key: String) = pref(
+    private fun map(key: String) = rule(key) { it is String }.let { pref(
         sp.getString(key, "")!!.lines().filter { it.indexOf('=') > 0 }.associate { it.substringBefore('=') to it.substringAfter('=') },
-    ) { putString(key, it.entries.joinToString("\n") { (k, v) -> "$k=$v" }) }
+    ) { putString(key, it.entries.joinToString("\n") { (k, v) -> "$k=$v" }) } }
 
     // ---- Look ----
     val backdrop = choice("backdrop", Backdrop.entries, Backdrop.City)
@@ -110,7 +131,7 @@ class Prefs(context: Context) {
     val purgeKeep = packages("purge_keep")
     val purgeForce = packages("purge_force")
     /** Null until the first run seeds sensible defaults. */
-    val favorites = pref(sp.getString(FAVORITES, null)?.split('\n')?.filter { it.isNotBlank() }) { putString(FAVORITES, it?.joinToString("\n")) }
+    val favorites = pref(sp.getString(rule(FAVORITES) { it is String }, null)?.split('\n')?.filter { it.isNotBlank() }) { putString(FAVORITES, it?.joinToString("\n")) }
 
     // ---- Edge bar, screen, games ----
     val edgeBar = on(EdgeSwitch.ENABLED, true)
@@ -153,5 +174,7 @@ class Prefs(context: Context) {
     private companion object {
         const val MAX_FAVORITES = 10
         const val FAVORITES = "favorites"
+        /** Not worth backing up: questions this phone already asked, and the edge bar being paused right now. */
+        val PHONE_ONLY = setOf("contacts_asked", "perm_intro_shown", EdgeSwitch.PAUSED)
     }
 }

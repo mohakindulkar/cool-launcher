@@ -17,7 +17,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.lifecycle.viewModelScope
 import dev.coollauncher.data.AppInfo
+import dev.coollauncher.data.Backup
 import dev.coollauncher.data.Search
 import dev.coollauncher.data.SwipeSlot
 import dev.coollauncher.data.UnlockFx
@@ -47,6 +49,7 @@ import dev.coollauncher.ui.neon.waiting
 import dev.coollauncher.ui.settings.SettingsActions
 import dev.coollauncher.update.UpdateState
 import dev.coollauncher.update.Updater
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -63,6 +66,7 @@ sealed interface Sheet {
     data object PurgeRules : Sheet
     data class Move(val app: AppInfo) : Sheet
     data class Rename(val group: String) : Sheet
+    data class Restore(val backup: Backup) : Sheet
     data class Swipe(val slot: SwipeSlot) : Sheet
     /** Package to when it was last used. */
     data class Unused(val last: Map<String, Long>) : Sheet
@@ -93,6 +97,9 @@ class LauncherUi(
     var onAskMic: () -> Unit = {}
     var onAskHome: () -> Unit = {}
     var onAskContacts: () -> Unit = {}
+    var onSaveBackup: () -> Unit = {}
+    var onSaveSetup: () -> Unit = {}
+    var onPickBackup: () -> Unit = {}
 
     private fun toast(text: String, long: Boolean = false) = Toast.makeText(context, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
     private val shizukuReady get() = vm.shizuku.value == ShizukuState.Ready
@@ -311,6 +318,48 @@ class LauncherUi(
     }
     override fun allowInstalls() { Updater.openInstallPermission(context) }
     override fun restart() = SystemActions.restartLauncher(context)
+
+    /** A backup names your hidden apps, so it takes the same key as the Vault. */
+    override fun saveBackup() = withVault("Unlock to back up your hidden apps too") { pickFile(onSaveBackup) }
+    override fun saveSetup() = pickFile(onSaveSetup)
+    override fun pickBackup() = pickFile(onPickBackup)
+
+    private fun withVault(why: String, then: () -> Unit) = if (prefs.vaultLock.value && prefs.hiddenPackages.value.isNotEmpty()) VaultLock.ask(context, why, then) else then()
+    private fun pickFile(ask: () -> Unit) { runCatching(ask).onFailure { toast("This phone has no app for picking files", long = true) } }
+
+    fun writeBackup(to: Uri, forFriend: Boolean) {
+        vm.viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(to, "wt")!!.use { it.write(Backup.write(prefs, Updater.currentVersion, forFriend).toByteArray()) } }.isSuccess
+            }
+            toast(if (!ok) "Couldn't write that file. Try another folder." else if (forFriend) "Setup saved. Send that file to your friend." else "Backup saved")
+        }
+    }
+
+    fun readBackup(from: Uri) {
+        vm.viewModelScope.launch {
+            val backup = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(from)!!.use { s ->
+                        val out = ByteArrayOutputStream()
+                        val part = ByteArray(16 * 1024)
+                        while (out.size() <= Backup.MAX_BYTES) { val n = s.read(part); if (n < 0) break; out.write(part, 0, n) }
+                        if (out.size() > Backup.MAX_BYTES) null else Backup.read(prefs, out.toString("UTF-8"))
+                    }
+                }.getOrNull()
+            }
+            if (backup == null) toast("That isn't a Cool Launcher backup, or it's damaged", long = true) else sheet = Sheet.Restore(backup)
+        }
+    }
+
+    fun restore(b: Backup) {
+        val go: () -> Unit = {
+            vm.viewModelScope.launch {
+                if (withContext(Dispatchers.IO) { prefs.restore(b) }) restart() else toast("Couldn't save the settings. Is the phone's storage full?", long = true)
+            }
+        }
+        if (b.touchesVault) withVault("Unlock to replace your hidden apps", go) else go()
+    }
 
     override fun testBack() {
         toast("Pressing Back in 3 seconds…")

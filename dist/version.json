@@ -1,11 +1,11 @@
 {
-  "versionCode": 44,
-  "versionName": "0.7.12",
-  "sizeBytes": 2944540,
-  "notes": "Back is a monowire you pull off the screen edge",
+  "versionCode": 45,
+  "versionName": "0.7.13",
+  "sizeBytes": 2960924,
+  "notes": "Back up your whole setup to one file, and put it back",
   "changes": [
-    "The arrow follows your finger and lights exactly when letting go means Back",
-    "Letting go has an ending: it snaps home through its own afterimages",
-    "Pull too little and it just falls slack"
+    "Every setting in one file, for a new phone or a reinstall: Ripperdoc, System, Memory shard",
+    "Your fingerprint is asked first when hidden apps are in it",
+    "Give a friend your setup, without your hidden apps or your weather district"
   ]
 }

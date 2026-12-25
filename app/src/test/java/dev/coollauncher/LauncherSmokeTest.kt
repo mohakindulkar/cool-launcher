@@ -1,15 +1,23 @@
 package dev.coollauncher
 
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.content.ComponentName
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.LauncherApps
 import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -19,6 +27,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.coollauncher.data.AppInfo
 import dev.coollauncher.data.SwipeSlot
+import java.io.File
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -196,5 +205,46 @@ class LauncherSmokeTest {
         compose.waitForIdle(); step(200) // home draws the change
         org.junit.Assert.assertEquals("pkg.LeftTop", open(SwipeSlot.LeftMiddle, 0.5f))
         } finally { field.set(service, real) } // other tests share it
+    }
+
+    /** Backs up through Android's file screen, changes something, then puts it back the same way. */
+    @Test fun aBackupGoesOutToAFileAndComesBack() {
+        val activity = compose.activity
+        // The launcher's own file: Robolectric can hand its view model the application of an earlier test.
+        val sp = ReflectionHelpers.getField<SharedPreferences>(ViewModelProvider(activity)[LauncherViewModel::class.java].prefs, "sp")
+        val fresh = { sp.edit().clear().putBoolean("perm_intro_shown", true).commit() }
+        fresh()
+        val file = File.createTempFile("backup", ".json")
+        /** Answers the file screen the launcher just opened with [file]. */
+        fun answer(action: String) {
+            val asked = shadowOf(activity).nextStartedActivityForResult.intent
+            assertEquals(action, asked.action)
+            compose.runOnUiThread { shadowOf(activity).receiveResult(asked, Activity.RESULT_OK, Intent().setData(Uri.fromFile(file))) }
+        }
+        fun openSystem() {
+            compose.onRoot().performTouchInput { down(Offset(width * 0.9f, height * 0.22f)) }
+            step(900); compose.onRoot().performTouchInput { up() }; step(900)
+            until("Settings did not open") { sees("Ripperdoc") }
+            compose.onNodeWithText("System").performClick(); step(500)
+        }
+        openSystem()
+        sp.edit().putInt("accent", 1).putString("swipe_apps", "LeftTop=a.game").commit()
+        while (shadowOf(activity).nextStartedActivityForResult != null) Unit
+        compose.onNodeWithText("Back up").performSemanticsAction(SemanticsActions.OnClick)
+        answer(Intent.ACTION_CREATE_DOCUMENT)
+        until("Nothing was written") { Thread.sleep(20); file.length() > 0 }
+        sp.edit().putInt("accent", 2).putString("swipe_apps", "").putBoolean("game_mode", false).commit()
+
+        compose.onNodeWithText("Pick file").performSemanticsAction(SemanticsActions.OnClick)
+        answer(Intent.ACTION_OPEN_DOCUMENT)
+        until("It did not ask first") { Thread.sleep(20); sees("Restore this backup?") }
+        assertEquals("changed before you said yes", 2, sp.getInt("accent", -1))
+        step(400)
+        compose.onAllNodes(isRoot()).onLast().captureRoboImage("$SHOTS/restore.png")
+        compose.onAllNodesWithText("Restore").onLast().performClick()
+        until("It was not put back") { Thread.sleep(20); sp.getInt("accent", -1) == 1 }
+        assertEquals("LeftTop=a.game", sp.getString("swipe_apps", null))
+        assertEquals("a setting that was still at its default stayed changed", false, "game_mode" in sp)
+        fresh()
     }
 }

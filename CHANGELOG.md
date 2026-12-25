@@ -3,6 +3,13 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.13
+
+- **Backup and restore.** One file with every setting: swipe apps, groups, hidden apps, games, colours.
+  Ripperdoc, System, Memory shard. It takes your fingerprint when there are hidden apps in it.
+- **Give a friend your setup.** The same file without your hidden apps or your weather district. Theirs
+  stay as they are when they use it.
+
 ## 0.7.12
 
 - **Back is a monowire now.** You pull a live wire off the screen edge. Current runs along it to an arrow

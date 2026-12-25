@@ -29,6 +29,7 @@ import dev.coollauncher.ui.settings.Need
 import dev.coollauncher.ui.settings.PermissionsSheet
 import dev.coollauncher.ui.settings.PlacePickerDialog
 import dev.coollauncher.ui.settings.PurgeRulesSheet
+import dev.coollauncher.ui.settings.RestoreDialog
 import dev.coollauncher.ui.settings.SettingsScreen
 import dev.coollauncher.ui.settings.SettingsState
 import dev.coollauncher.ui.settings.UnusedAppsSheet
@@ -117,6 +118,7 @@ internal fun OpenSheet(ui: LauncherUi) {
             groups = vm.groups.collectAsStateWithLifecycle().value.map { it.name },
             onMove = { vm.moveToGroup(sheet.app, it) }, onDismiss = close,
         )
+        is Sheet.Restore -> RestoreDialog(sheet.backup, onRestore = { close(); ui.restore(sheet.backup) }, onDismiss = close)
         is Sheet.Rename -> RenameGroupDialog(sheet.group, onRename = { vm.renameGroup(sheet.group, it) }, onDismiss = close)
         is Sheet.Swipe -> {
             val slot = sheet.slot

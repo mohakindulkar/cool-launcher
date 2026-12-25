@@ -32,10 +32,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.coollauncher.data.AppInfo
+import dev.coollauncher.data.Backup
 import dev.coollauncher.system.Place
 import dev.coollauncher.system.Weather
 import dev.coollauncher.ui.components.NativeIcon
 import dev.coollauncher.ui.neon.chamfer
+import java.text.DateFormat
+import java.util.Date
 import kotlinx.coroutines.delay
 
 /** Search for a district or city by name; no location permission involved. */
@@ -87,6 +90,32 @@ fun PlacePickerDialog(current: String, onPick: (Place) -> Unit, onClear: () -> U
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         dismissButton = if (current.isNotBlank()) ({ TextButton(onClick = { onClear(); onDismiss() }) { Text("Turn off weather") } }) else null,
+    )
+}
+
+/** What's in the file, and what putting it back replaces. */
+@Composable
+fun RestoreDialog(backup: Backup, onRestore: () -> Unit, onDismiss: () -> Unit) {
+    val swipes = backup.count("swipe_apps")
+    val hidden = backup.count("hidden_packages")
+    val holds = listOfNotNull(
+        "$swipes swipe ${if (swipes == 1) "app" else "apps"}".takeIf { swipes > 0 },
+        "$hidden hidden ${if (hidden == 1) "app" else "apps"}".takeIf { hidden > 0 },
+        if (backup.forFriend) "groups, games and colours" else "your groups, games and colours",
+    ).joinToString(", ")
+    val day = if (backup.savedAt > 0) DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(backup.savedAt)) else "an unknown day"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (backup.forFriend) "Use this setup?" else "Restore this backup?") },
+        text = {
+            Text(
+                "Saved on $day. It has $holds.\n\nThis replaces your current settings" +
+                    (if (backup.forFriend) ", except your hidden apps and weather district, which stay as they are" else "") +
+                    ". Cool Launcher restarts to finish.",
+            )
+        },
+        confirmButton = { TextButton(onClick = onRestore) { Text(if (backup.forFriend) "Use it" else "Restore") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
