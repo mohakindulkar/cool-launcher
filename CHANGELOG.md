@@ -3,6 +3,13 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.16
+
+- **V-Appstore stays offline.** It updates itself and then takes over Play Store links. Each time Shizuku
+  starts, Cool Launcher blocks its internet again, since Android forgets that on reboot.
+- Shizuku commands can no longer get stuck on their own error messages, and one that takes too long is always
+  stopped.
+
 ## 0.7.15
 
 - **The card drawer is back, rebuilt.** Each group is a lit shopfront in its own colour, two to a row: three

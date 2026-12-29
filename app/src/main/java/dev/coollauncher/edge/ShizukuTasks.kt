@@ -14,6 +14,8 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.Shizuku
@@ -133,18 +135,28 @@ object ShizukuTasks {
      * took longer than [timeoutMs] (a hung command used to block the edge bar's whole queue).
      * (Shizuku keeps newProcess private in this version, hence the reflection.)
      */
-    fun shell(vararg cmd: String, timeoutMs: Long = 4000): String? {
-        var proc: java.lang.Process? = null
+    fun shell(vararg cmd: String, timeoutMs: Long = 4000): String? = run(timeoutMs) {
+        val m = Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
+        m.isAccessible = true
+        m.invoke(null, arrayOf("sh", "-c", cmd.joinToString(" ")), null, null) as java.lang.Process
+    }
+
+    /** [start]s a process and waits for it. One that takes too long is destroyed, even if it was still starting. */
+    internal fun run(timeoutMs: Long, start: () -> java.lang.Process): String? {
+        val proc = AtomicReference<java.lang.Process?>()
+        val over = AtomicBoolean()
+        fun destroy() { runCatching { proc.getAndSet(null)?.destroy() } }
         val job = shellPool.submit<String?> {
-            val m = Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
-            m.isAccessible = true
-            val p = m.invoke(null, arrayOf("sh", "-c", cmd.joinToString(" ")), null, null) as java.lang.Process
-            proc = p
+            val p = start()
+            proc.set(p)
+            if (over.get()) { destroy(); return@submit null }
+            // Errors have their own pipe, and a command stops dead once nobody empties it.
+            shellPool.execute { runCatching { p.errorStream.use { e -> val b = ByteArray(4096); while (e.read(b) >= 0) Unit } } }
             val out = p.inputStream.bufferedReader().use { it.readText() }
             if (p.waitFor() == 0) out.trim() else null
         }
         return runCatching { job.get(timeoutMs, TimeUnit.MILLISECONDS) }
-            .getOrElse { job.cancel(true); runCatching { proc?.destroy() }; null }
+            .getOrElse { over.set(true); job.cancel(true); destroy(); null }
     }
 
     @Volatile private var inputManager: Any? = null

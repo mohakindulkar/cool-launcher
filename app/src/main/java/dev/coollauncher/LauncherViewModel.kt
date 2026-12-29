@@ -19,6 +19,7 @@ import dev.coollauncher.media.AudioBars
 import dev.coollauncher.media.NowPlayingRepository
 import dev.coollauncher.system.Memory
 import dev.coollauncher.system.Permissions
+import dev.coollauncher.system.StoreBlock
 import dev.coollauncher.system.SystemActions
 import dev.coollauncher.ui.components.ShortcutSource
 import dev.coollauncher.ui.drawer.AppGroup
@@ -131,7 +132,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         Shizuku.addRequestPermissionResultListener(shizukuPermission)
     }
 
-    private fun refreshShizuku() { _shizuku.value = ShizukuTasks.state(getApplication()) }
+    private fun refreshShizuku() {
+        _shizuku.value = ShizukuTasks.state(getApplication())
+        // Allowed from inside Shizuku's own app, which tells nobody: this is the first we hear of it.
+        if (_shizuku.value == ShizukuState.Ready) StoreBlock.apply(getApplication())
+    }
 
     /** Starts the edge bar overlay service when it's enabled and allowed but not running. */
     private fun ensureEdgeBar() {
