@@ -12,10 +12,10 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_cards.webp" width="180" alt="App drawer: each group is a lit shopfront in its own colour">
 </p>
 
-## What's new in 0.7.18
+## What's new in 0.7.19
 
-- On the vivo I2301, V-Appstore stays offline and Link to Windows stays off after a reboot. Needs Shizuku. Other phones are left alone.
-- Clearing RAM skips V-Appstore, since it comes back within seconds.
+- Less battery on the home screen: rain, snow, petals, lightning, traffic and the music bars move at 24 fps, and the city rests after 15 seconds without a touch.
+- Swipes, the drawer and every other animation stay at 120 Hz.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 
