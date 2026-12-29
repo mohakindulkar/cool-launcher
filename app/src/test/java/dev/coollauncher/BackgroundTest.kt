@@ -90,7 +90,9 @@ class BackgroundTest {
         fun moved(s: Long): Float { val a = clock.seconds.floatValue; pass(s); return clock.seconds.floatValue - a }
         assertTrue("a warm phone froze the city", moved(5) > 4f)
         assertEquals("rain should be falling", 1f, clock.flow.floatValue)
-        pass(200)
+        pass(5)
+        assertTrue("rested too early", moved(2) > 1f)
+        pass(6)
         assertEquals("still drawing for nobody", 0f, moved(10))
         assertEquals("rain left hanging in the air", 0f, clock.flow.floatValue)
         compose.runOnUiThread { clock.wake() }; compose.waitForIdle()

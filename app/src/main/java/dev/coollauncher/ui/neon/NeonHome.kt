@@ -200,7 +200,7 @@ fun NeonHome(
         val traffic by animateFloatAsState(if (ramPurging) 0f else phone.ramFraction, tween(1400), label = "traffic")
         val slide = Modifier.graphicsLayer { translationX = shift() * size.width * 0.12f; alpha = 1f - 0.75f * rise() }
 
-        if (cityOn) CityBack(art, c, phase, shift, rise, time)
+        if (cityOn) CityBack(art, c, phase, shift, rise, time, flow = { clock.flow.floatValue })
         else Canvas(Modifier.fillMaxSize()) {
             // Your wallpaper, shaded where text sits.
             drawRect(Brush.verticalGradient(0f to c.bg.copy(alpha = 0.72f), 0.45f to c.bg.copy(alpha = 0.30f), 1f to c.bg.copy(alpha = 0.88f)))

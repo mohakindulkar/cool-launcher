@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
  *
  * The buildings are painted once into three bitmaps off the main thread, and again only when
  * something they show has changed. Each frame is then three images plus a few hundred short
- * lines for rain and traffic, and those run at 30 fps and stop three minutes after the last touch.
+ * lines for rain and traffic, and those run at 24 fps and stop 15 seconds after the last touch.
  */
 
 /** Margin on each side of the bitmaps, as a share of the screen width, for parallax. */
@@ -154,10 +154,13 @@ class CityClock {
 /** For tests: hands over the clock home is using. */
 internal var onCityClock: ((CityClock) -> Unit)? = null
 
-private const val CITY_AWAKE_MS = 180_000L
+private const val CITY_AWAKE_MS = 15_000L
+
+/** 24 fps: the drawing is chunky, so it suits it, and a 120 Hz screen shows each frame for exactly five refreshes. */
+internal const val RETRO_FRAME_MS = 42L
 
 /**
- * Ticks at 30 fps while [running], or 15 when [eased]. It rests three minutes after the last
+ * Ticks at 24 fps while [running], or 12 when [eased]. It rests 15 seconds after the last
  * touch, so a phone left on the home screen isn't redrawing for nobody. The rain thins out as it
  * stops, rather than hanging in the air.
  */
@@ -169,7 +172,7 @@ fun rememberCityClock(running: Boolean, eased: Boolean, wake: Any?): CityClock {
     WhileVisible(listOf(running, eased, clock.asleep), Lifecycle.State.RESUMED) {
         if (!running || clock.asleep) return@WhileVisible
         clock.left = CITY_AWAKE_MS
-        val step = if (eased) 66L else 33L
+        val step = if (eased) RETRO_FRAME_MS * 2 else RETRO_FRAME_MS
         while (clock.left > 0) {
             delay(step)
             clock.left -= step

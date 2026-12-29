@@ -43,9 +43,9 @@ private fun DrawScope.layer(img: ImageBitmap, x: Float, y: Float, w: Float, h: F
 
 /** Sky, sun and the far skyline. Goes behind the clock. [shift] is the sideways swipe, [rise] the drawer. */
 @Composable
-fun CityBack(art: CityArt?, colors: NeonColors, phase: SkyPhase, shift: () -> Float, rise: () -> Float, time: FloatState, modifier: Modifier = Modifier) {
+fun CityBack(art: CityArt?, colors: NeonColors, phase: SkyPhase, shift: () -> Float, rise: () -> Float, time: FloatState, modifier: Modifier = Modifier, flow: () -> Float = { 1f }) {
     val sky = remember(phase) { skyOf(phase) }
-    // Its own layer, so 30 redraws a second in front don't redraw this too.
+    // Its own layer, so 24 redraws a second in front don't redraw this too.
     Canvas(modifier.fillMaxSize().graphicsLayer()) {
         if (art == null) {
             drawRect(Brush.verticalGradient(listOf(sky.top, sky.mid, sky.low, sky.ink)))
@@ -58,7 +58,8 @@ fun CityBack(art: CityArt?, colors: NeonColors, phase: SkyPhase, shift: () -> Fl
         if (art.spec.weather == CityWeather.Storm) {
             val t = time.floatValue % 19f
             val a = if (t < 0.12f) 0.30f else if (t in 0.22f..0.6f) 0.22f * (1f - (t - 0.22f) / 0.38f) else 0f
-            if (a > 0f && time.floatValue > 6f) drawRect(Color(0xFFD9ECFF).copy(alpha = a * colors.bloom))
+            // Fades with the rain, or a city that rests mid-flash would stay lit.
+            if (a > 0f && time.floatValue > 6f) drawRect(Color(0xFFD9ECFF).copy(alpha = a * colors.bloom * flow()))
         }
     }
 }

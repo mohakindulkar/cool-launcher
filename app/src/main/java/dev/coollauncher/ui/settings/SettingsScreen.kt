@@ -206,7 +206,7 @@ private fun motionText(p: PhoneState): String = when {
     p.strain == Strain.Stopped || p.hot -> "Paused: the phone is overheating. It starts again once it cools down."
     p.critical -> "Paused: the battery is under 15%. It starts again when you charge."
     p.strain == Strain.Eased -> "Running at half speed to save power: battery saver is on, or the phone is still warm."
-    else -> "Rain, traffic and storms move. They rest after three minutes without a touch, and pause under 15% battery or when the phone overheats."
+    else -> "Rain, traffic and storms move. They rest after 15 seconds without a touch, and pause under 15% battery or when the phone overheats."
 }
 
 @Composable

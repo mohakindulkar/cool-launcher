@@ -20,8 +20,8 @@ android {
         applicationId = "dev.coollauncher"
         minSdk = 31
         targetSdk = 37
-        versionCode = 50
-        versionName = "0.7.18"
+        versionCode = 51
+        versionName = "0.7.19"
     }
 
     signingConfigs {

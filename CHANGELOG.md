@@ -3,6 +3,13 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.19
+
+- **Less battery on the home screen.** Rain, lightning, traffic and the music bars move at 24 fps, and the city
+  rests after 15 seconds without a touch instead of three minutes. One touch, or coming back home, starts it again.
+  Swipes, the drawer and every other animation still ask for 120 Hz.
+- Lightning can no longer stay lit when the city rests in the middle of a flash.
+
 ## 0.7.18
 
 - The settings that Cool Launcher re-applies after a reboot (V-Appstore, Link to Windows) are now only for the

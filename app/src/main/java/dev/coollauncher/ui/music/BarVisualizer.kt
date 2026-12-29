@@ -19,10 +19,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import dev.coollauncher.media.AudioBars
+import dev.coollauncher.ui.neon.RETRO_FRAME_MS
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /**
@@ -53,12 +55,10 @@ fun BarVisualizer(
     LaunchedEffect(source) {
         val startNs = withFrameNanos { it }
         var settledFrames = 0
-        var last = 0L
         while (true) {
+            // 24 a second, like the city. The frame wait after it is what stops the bars behind other apps.
+            delay(RETRO_FRAME_MS - 8)
             withFrameNanos { ns ->
-                // 60 a second reads as smooth for bars, even on a 120 Hz screen.
-                if (ns - last < 14_000_000L) return@withFrameNanos
-                last = ns
                 val t = (ns - startNs) / 1_000_000_000f
                 when {
                     playing && source.isLive -> source.read(target)
@@ -69,10 +69,10 @@ fun BarVisualizer(
                 for (i in 0 until n) {
                     val goal = target[i].coerceIn(RESTING, 1f)
                     // Fast attack, slow release: the way level meters feel right.
-                    val k = if (goal > shown[i]) 0.80f else 0.26f
+                    val k = if (goal > shown[i]) 0.98f else 0.53f
                     shown[i] += (goal - shown[i]) * k
                     if (abs(goal - shown[i]) > 0.002f) moving = true
-                    peaks[i] = if (shown[i] > peaks[i]) shown[i] else (peaks[i] - 0.012f).coerceAtLeast(shown[i])
+                    peaks[i] = if (shown[i] > peaks[i]) shown[i] else (peaks[i] - 0.03f).coerceAtLeast(shown[i])
                     if (peaks[i] - shown[i] > 0.002f) moving = true
                 }
                 settledFrames = if (moving) 0 else settledFrames + 1
