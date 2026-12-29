@@ -3,6 +3,12 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.17
+
+- **More settings survive a reboot.** Each time Shizuku starts, V-Appstore also loses its phone and
+  notification permissions again, and Link to Windows is switched off again. The edge bar log says how it went.
+- Clearing RAM leaves V-Appstore alone, since it comes back within seconds.
+
 ## 0.7.16
 
 - **V-Appstore stays offline.** It updates itself and then takes over Play Store links. Each time Shizuku
