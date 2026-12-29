@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowBuild
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 import rikka.shizuku.Shizuku
@@ -47,6 +48,7 @@ class ShizukuShellTest {
     private fun sh(cmd: String) = ProcessBuilder("sh", "-c", cmd).start()
 
     @Before fun setUp() {
+        ShadowBuild.setModel("I2301")
         shadowOf(ctx.packageManager).installPackage(PackageInfo().apply { packageName = ShizukuTasks.SHIZUKU_PACKAGE })
         val type = Class.forName("moe.shizuku.server.IShizukuService")
         ReflectionHelpers.setStaticField(Shizuku::class.java, "service", Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, m, args ->
@@ -106,6 +108,13 @@ class ShizukuShellTest {
         assertTrue(EdgeLog.read(ctx).single().endsWith("V-Appstore offline: com.vivo.appstore:deny"))
         shizukuStarts()
         assertEquals("a new Shizuku start", setup + setup, commands())
+    }
+
+    @Test fun otherPhonesAreLeftAlone() {
+        ShadowBuild.setModel("I2202")
+        shizukuStarts(); PhoneSetup.apply(ctx); settle()
+        assertEquals(emptyList<String>(), ran.toList())
+        assertEquals(emptyList<String>(), EdgeLog.read(ctx))
     }
 
     @Test fun aRestartHalfwayNeverMixesTheSteps() {

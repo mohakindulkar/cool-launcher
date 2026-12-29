@@ -12,10 +12,10 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_cards.webp" width="180" alt="App drawer: each group is a lit shopfront in its own colour">
 </p>
 
-## What's new in 0.7.16
+## What's new in 0.7.18
 
-- On vivo and iQOO phones, V-Appstore stays offline, so it can't update itself and take over Play Store links. Needs Shizuku.
-- Shizuku commands can no longer get stuck, and one that takes too long is always stopped.
+- On the vivo I2301, V-Appstore stays offline and Link to Windows stays off after a reboot. Needs Shizuku. Other phones are left alone.
+- Clearing RAM skips V-Appstore, since it comes back within seconds.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 

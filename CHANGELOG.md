@@ -3,6 +3,11 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.18
+
+- The settings that Cool Launcher re-applies after a reboot (V-Appstore, Link to Windows) are now only for the
+  vivo I2301. Every other phone is left alone, including by the V-Appstore block from 0.7.16.
+
 ## 0.7.17
 
 - **More settings survive a reboot.** Each time Shizuku starts, V-Appstore also loses its phone and

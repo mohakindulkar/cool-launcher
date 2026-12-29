@@ -1,10 +1,11 @@
 {
-  "versionCode": 48,
-  "versionName": "0.7.16",
+  "versionCode": 50,
+  "versionName": "0.7.18",
   "sizeBytes": 2993708,
-  "notes": "V-Appstore stays offline",
+  "notes": "Settings that survive a reboot",
   "changes": [
-    "Blocks V-Appstore's internet each time Shizuku starts, so it can't update itself and take over Play Store links",
-    "Shizuku commands can no longer get stuck, and one that takes too long is always stopped"
+    "On the vivo I2301: V-Appstore stays offline and Link to Windows stays off after a reboot, once Shizuku starts",
+    "Other phones are left alone",
+    "Clearing RAM skips V-Appstore, which comes back within seconds anyway"
   ]
 }

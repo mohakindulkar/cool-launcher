@@ -1,6 +1,7 @@
 package dev.coollauncher.system
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import dev.coollauncher.edge.EdgeLog
 import dev.coollauncher.edge.ShizukuState
@@ -13,11 +14,14 @@ import rikka.shizuku.Shizuku
  * Settings the phone forgets on reboot, set again each time Shizuku starts: V-Appstore stays offline
  * and quiet (it updates itself and then takes over Play Store links), and Link to Windows stays off.
  *
+ * Only on [MODEL]: these are its owner's own choices, not something to do to anyone else's phone.
+ *
  * V-Appstore itself is never suspended, stopped or disabled: paused, it still catches Play Store
  * links and shows its own "App paused" screen instead.
  */
 object PhoneSetup {
     const val STORE = "com.vivo.appstore"
+    private const val MODEL = "I2301"
     private const val PHONE = "android.permission.READ_PHONE_STATE"
     private const val NOTIFY = "android.permission.POST_NOTIFICATIONS"
 
@@ -42,7 +46,7 @@ object PhoneSetup {
 
     /** Runs the steps if Shizuku is ready and this connection hasn't tried yet. */
     fun apply(context: Context) {
-        if (tried.get()) return
+        if (tried.get() || listOf(Build.MODEL, Build.PRODUCT, Build.DEVICE).none { MODEL in it }) return
         // Nothing here is worth taking the home screen down for.
         thread(name = "phone-setup") { runCatching { setUp(context) }.onFailure { Log.w("PhoneSetup", it) } }
     }
