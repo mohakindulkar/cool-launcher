@@ -1,11 +1,10 @@
 {
-  "versionCode": 47,
-  "versionName": "0.7.15",
-  "sizeBytes": 2977308,
-  "notes": "The card drawer is back, rebuilt",
+  "versionCode": 48,
+  "versionName": "0.7.16",
+  "sizeBytes": 2993708,
+  "notes": "V-Appstore stays offline",
   "changes": [
-    "Every group is a lit shopfront in its own colour, two to a row",
-    "Tap a group's sign and all of it opens, with names; hold the sign to rename it",
-    "Three drawers to choose from: Cards, Signs and A–Z, in Ripperdoc under Apps"
+    "Blocks V-Appstore's internet each time Shizuku starts, so it can't update itself and take over Play Store links",
+    "Shizuku commands can no longer get stuck, and one that takes too long is always stopped"
   ]
 }

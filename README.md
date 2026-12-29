@@ -12,10 +12,10 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_cards.webp" width="180" alt="App drawer: each group is a lit shopfront in its own colour">
 </p>
 
-## What's new in 0.7.15
+## What's new in 0.7.16
 
-- The card drawer is back, rebuilt: every group is a lit shopfront in its own colour. Tap its sign to open all of it.
-- Prefer the old street of signs, or plain A to Z? Choose in Ripperdoc, Apps, or in the drawer's menu.
+- On vivo and iQOO phones, V-Appstore stays offline, so it can't update itself and take over Play Store links. Needs Shizuku.
+- Shizuku commands can no longer get stuck, and one that takes too long is always stopped.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 
