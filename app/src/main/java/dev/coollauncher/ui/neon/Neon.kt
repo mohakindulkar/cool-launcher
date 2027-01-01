@@ -393,10 +393,11 @@ private fun TintBox(color: Color, content: @Composable () -> Unit) {
  * A digital tear: the content is cut into horizontal slices that jump sideways, with
  * accent, signal and alert bars flashing across. [amount] 0 draws normally, 1 is the worst.
  * The pattern steps rather than slides, so it reads as glitching, not wobbling.
+ * While it's torn the content is held as one picture, or every slice would draw all of it again.
  */
 fun Modifier.neonTear(c: NeonColors, amount: () -> Float): Modifier = drawWithContent {
     val a = amount().coerceIn(0f, 1f)
-    if (a < 0.02f) { drawContent(); return@drawWithContent }
+    if (a < TORN) { drawContent(); return@drawWithContent }
     val r = Random((a * 24).toInt() * 7919 + 13)
     val slices = 14
     val sh = size.height / slices
@@ -412,4 +413,7 @@ fun Modifier.neonTear(c: NeonColors, amount: () -> Float): Modifier = drawWithCo
         drawRect(colors[it % 3].copy(alpha = 0.75f * a * c.bloom.coerceAtLeast(0.5f)),
             Offset(x, y), Size(size.width * (0.3f + r.nextFloat() * 0.7f), h))
     }
-}
+}.graphicsLayer { compositingStrategy = if (amount() < TORN) CompositingStrategy.Auto else CompositingStrategy.Offscreen }
+
+/** Less than this is too little to see. */
+private const val TORN = 0.02f

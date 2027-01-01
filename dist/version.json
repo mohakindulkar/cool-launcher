@@ -1,10 +1,10 @@
 {
-  "versionCode": 53,
-  "versionName": "0.7.21",
-  "sizeBytes": 2993708,
-  "notes": "Music costs less",
+  "versionCode": 54,
+  "versionName": "0.7.22",
+  "sizeBytes": 2993728,
+  "notes": "Smoother drawer, and your home app stays yours",
   "changes": [
-    "While music plays, only the bars and the seek line are drawn again, not the whole home screen",
-    "The bars look and move the same"
+    "The drawer opens and closes with far less drawing per frame, glitch included",
+    "If Android forgets Cool Launcher is your home app, it asks once to be set again"
   ]
 }

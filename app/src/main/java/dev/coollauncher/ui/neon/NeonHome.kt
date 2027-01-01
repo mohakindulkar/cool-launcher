@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -163,7 +164,11 @@ fun NeonHome(
     val home = remember { mutableStateOf<LayoutCoordinates?>(null) }
     // Only listens: every touch still reaches whatever is under it.
     val wakes = Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) { if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) clock.wake() } } }
-    val slide = Modifier.graphicsLayer { translationX = shift() * size.width * 0.12f; alpha = 1f - 0.75f * rise() }
+    val slide = Modifier.graphicsLayer {
+        translationX = shift() * size.width * 0.12f; alpha = 1f - 0.75f * rise()
+        // Behind the drawer it only fades, so it's drawn once and that picture is faded.
+        compositingStrategy = if (rise() > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+    }
     // At rest with music on, only the bars move. They sit outside this box, which is then held as one picture.
     val playing = (music as? MusicState.Playing)?.now?.isPlaying == true && shown
     BoxWithConstraints(modifier.fillMaxSize().held(playing && clock.asleep).onPlaced { home.value = it }.then(wakes)) {

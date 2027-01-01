@@ -66,11 +66,17 @@ object SystemActions {
     fun hasMic(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    fun isDefaultHome(context: Context): Boolean =
-        context.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+    private val home get() = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
 
-    fun homeRoleIntent(context: Context): Intent =
-        context.getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_HOME)
+    /** What the home key really opens. After a crash Android forgets it, yet still says we hold the home role. */
+    fun isDefaultHome(context: Context): Boolean =
+        context.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
+
+    /** Asks for the home role, or if we already hold it (Android ignores that question then), opens the home key's own chooser. */
+    fun askHome(context: Context): Intent {
+        val roles = context.getSystemService(RoleManager::class.java)
+        return if (roles.isRoleHeld(RoleManager.ROLE_HOME)) home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else roles.createRequestRoleIntent(RoleManager.ROLE_HOME)
+    }
 
     fun openMediaAccessSettings(context: Context) {
         val component = ComponentName(context, MediaListenerService::class.java)

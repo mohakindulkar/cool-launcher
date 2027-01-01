@@ -56,11 +56,11 @@ class BackupTest {
         assertFalse("a new phone has to ask its own questions", prefs.contactsAsked.value || prefs.permissionsIntroShown.value)
     }
 
-    /** Every setting is in the file except the three that belong to one phone, so a new one can't be forgotten. */
+    /** Every setting is in the file except the four that belong to one phone, so a new one can't be forgotten. */
     @Test fun nothingIsForgotten() {
         val keys = Regex("""(?:on|text|packages|choice|map|rule)\((?:"([a-z_]+)"|([A-Z][A-Za-z.]+))""")
             .findAll(java.io.File("src/main/java/dev/coollauncher/data/Prefs.kt").readText().substringAfter("// ---- Look ----")).count()
-        assertEquals(keys - 3, prefs.saved().size)
+        assertEquals(keys - 4, prefs.saved().size)
     }
 
     /** The setting is stored by position: old "Groups" becomes the cards, A to Z stays A to Z. */

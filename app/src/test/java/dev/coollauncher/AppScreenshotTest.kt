@@ -137,6 +137,7 @@ class AppScreenshotTest {
     @Test fun permissions() = dialog("sheet_permissions") {
         PermissionsSheet(false, ShizukuState.NeedsPermission, NoActions, {})
     }
+    @Test fun lostHome() = dialog("dialog_lost_home") { dev.coollauncher.ui.settings.LostHomeDialog({}, {}) }
     @Test fun vault() = dialog("sheet_vault") { HiddenAppsSheet(listOf("Tinder", "Chrome").map { Fixtures.app(it) }, {}, {}, {}) }
     // Dialogs with a text field can't be rendered here: Robolectric never settles on them, stock ones included.
     @Test fun purgeRules() = dialog("sheet_purge") { PurgeRulesSheet(sample.values.flatten().take(9).map { Fixtures.app(it) }, setOf("pkg.WhatsApp"), setOf("pkg.Reddit"), { _, _ -> }, {}) }

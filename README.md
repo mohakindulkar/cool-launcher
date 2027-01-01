@@ -12,9 +12,10 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_cards.webp" width="180" alt="App drawer: each group is a lit shopfront in its own colour">
 </p>
 
-## What's new in 0.7.21
+## What's new in 0.7.22
 
-- Less work while music plays: the music bars no longer have the whole home screen drawn again with them. They look and move the same.
+- A smoother drawer: it's drawn once while it moves, instead of 14 times a frame for the glitch.
+- If Android forgets that Cool Launcher is your home app, which can happen after a crash, it asks once to be set again.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 

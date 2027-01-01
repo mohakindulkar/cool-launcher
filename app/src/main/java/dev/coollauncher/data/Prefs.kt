@@ -152,6 +152,8 @@ class Prefs(context: Context) {
     val gameOn = packages(GameMode.ON)
     val gameOff = packages(GameMode.OFF)
     val permissionsIntroShown = on("perm_intro_shown", false)
+    /** "Not now" to being the home app. Forgotten once it is, so losing it again is worth one more question. */
+    val homeDeclined = on("home_declined", false)
 
     /** Preferences keep only a weak hold on this, so it needs a field. */
     private val outside = SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
@@ -180,6 +182,6 @@ class Prefs(context: Context) {
         const val MAX_FAVORITES = 10
         const val FAVORITES = "favorites"
         /** Not worth backing up: questions this phone already asked, and the edge bar being paused right now. */
-        val PHONE_ONLY = setOf("contacts_asked", "perm_intro_shown", EdgeSwitch.PAUSED)
+        val PHONE_ONLY = setOf("contacts_asked", "perm_intro_shown", "home_declined", EdgeSwitch.PAUSED)
     }
 }

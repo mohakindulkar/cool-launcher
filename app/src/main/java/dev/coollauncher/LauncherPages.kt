@@ -25,6 +25,7 @@ import dev.coollauncher.ui.drawer.HiddenAppsSheet
 import dev.coollauncher.ui.drawer.MoveToGroupDialog
 import dev.coollauncher.ui.drawer.RenameGroupDialog
 import dev.coollauncher.ui.settings.GameAppsSheet
+import dev.coollauncher.ui.settings.LostHomeDialog
 import dev.coollauncher.ui.settings.Need
 import dev.coollauncher.ui.settings.PermissionsSheet
 import dev.coollauncher.ui.settings.PlacePickerDialog
@@ -90,6 +91,7 @@ internal fun OpenSheet(ui: LauncherUi) {
     val listed = if (prefs.vaultLock.now()) visible else visible + hidden
     when (sheet) {
         Sheet.Permissions -> PermissionsSheet(vm.isDefaultHome.collectAsStateWithLifecycle().value, vm.shizuku.collectAsStateWithLifecycle().value, ui, close)
+        Sheet.LostHome -> LostHomeDialog(onSet = { close(); ui.makeDefault() }, onDismiss = { prefs.homeDeclined.set(true); close() })
         Sheet.Vault -> HiddenAppsSheet(hidden, onLaunch = { close(); ui.launch(it, null) }, onUnhide = vm::unhide, onDismiss = close)
         Sheet.WeatherPlace -> PlacePickerDialog(
             current = Place.decode(prefs.weatherPlace.now())?.name.orEmpty(),

@@ -3,6 +3,15 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.22
+
+- **A smoother drawer.** The glitch on the way up cuts the drawer into 14 slices, and every slice drew the whole drawer
+  again, on every frame. It's now drawn once and the slices are cut from that picture. The same goes for home's gauges,
+  clock and signs as they fade behind it.
+- **Asks to be your home app again if Android forgets.** That can happen after a crash. Android goes on saying Cool
+  Launcher holds the home role, so the launcher now checks what the home button really opens. "Not now" is
+  remembered until it has been your home app again. "Make default" in Ripperdoc works in this case too.
+
 ## 0.7.21
 
 - **Music costs less.** Every move of the music bars had the whole home screen drawn again, 24 times a second. While

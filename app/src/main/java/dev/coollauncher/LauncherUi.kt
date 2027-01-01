@@ -60,6 +60,7 @@ import kotlinx.coroutines.withContext
 sealed interface Sheet {
     data object Vault : Sheet
     data object Permissions : Sheet
+    data object LostHome : Sheet
     data object WeatherPlace : Sheet
     data object Games : Sheet
     data object Food : Sheet

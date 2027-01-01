@@ -172,12 +172,22 @@ private fun AnswerAndroid(ui: LauncherUi) {
         ui.onSaveSetup = { setup.launch("cool-launcher-setup.json") }
         ui.onPickBackup = { restore.launch(arrayOf("*/*")) } // file apps disagree on what a .json is
         ui.onAskMic = { mic.launch(Manifest.permission.RECORD_AUDIO) }
-        ui.onAskHome = { home.launch(SystemActions.homeRoleIntent(context)) }
+        ui.onAskHome = { home.launch(SystemActions.askHome(context)) }
         ui.onAskContacts = { contacts.launch(Manifest.permission.READ_CONTACTS) }
         if (!vm.prefs.permissionsIntroShown.value) {
             delay(900)
             ui.sheet = Sheet.Permissions
             vm.prefs.permissionsIntroShown.set(true)
+        }
+    }
+    val isHome = vm.isDefaultHome.collectAsStateWithLifecycle().value
+    LaunchedEffect(isHome) {
+        if (isHome) {
+            vm.prefs.homeDeclined.set(false)
+            if (ui.sheet == Sheet.LostHome) ui.sheet = null
+        } else if (vm.prefs.permissionsIntroShown.value && !vm.prefs.homeDeclined.value) {
+            delay(900)
+            if (ui.sheet == null) ui.sheet = Sheet.LostHome
         }
     }
 }

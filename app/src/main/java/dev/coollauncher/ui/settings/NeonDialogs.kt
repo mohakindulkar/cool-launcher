@@ -93,6 +93,16 @@ fun PlacePickerDialog(current: String, onPick: (Place) -> Unit, onClear: () -> U
     )
 }
 
+/** Android has dropped us as the home app, which it does after a crash. */
+@Composable
+fun LostHomeDialog(onSet: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Cool Launcher isn't your home app") },
+    text = { Text("The home button doesn't open it right now. Android can forget your choice after a crash.\n\nIf it asks which one to use, pick Cool Launcher, then Always.") },
+    confirmButton = { TextButton(onClick = onSet) { Text("Set as home") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
+)
+
 /** What's in the file, and what putting it back replaces. */
 @Composable
 fun RestoreDialog(backup: Backup, onRestore: () -> Unit, onDismiss: () -> Unit) {
