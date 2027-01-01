@@ -10,9 +10,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.hardware.display.DisplayManager
 import android.os.Looper
 import android.os.Process
+import android.view.Display
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.WindowManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -212,6 +215,42 @@ class GameModeTest {
             home()
             assertFalse("$pkg, $key stayed on", GameMode.active.value)
         }
+    }
+
+    private fun sideways(on: Boolean) = shadowOf(ctx.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)).setRotation(if (on) Surface.ROTATION_90 else Surface.ROTATION_0)
+    /** How often the service's own timers wake it in [s] seconds. */
+    private fun wakes(s: Int): Int {
+        val main = shadowOf(Looper.getMainLooper())
+        var n = 0
+        repeat(s * 4) {
+            val due = main.nextScheduledTaskTime
+            if (!due.isZero && due <= Duration.ofMillis(android.os.SystemClock.uptimeMillis() + 250)) n++
+            main.idleFor(Duration.ofMillis(250))
+            ReflectionHelpers.getField<ExecutorService>(service.get(), "io").submit {}.get()
+            Thread.sleep(4)
+        }
+        return n
+    }
+
+    @Test fun aSidewaysGameIsNeverWokenFor() {
+        open("tagged.game"); pass(2)
+        RuntimeEnvironment.setQualifiers("+land")
+        service.get().onConfigurationChanged(service.get().resources.configuration)
+        pass(8)
+        val n = wakes(60)
+        assertTrue(GameMode.active.value)
+        assertEquals("timers still run behind a sideways game", 0, n)
+        RuntimeEnvironment.setQualifiers("+port")
+    }
+
+    /** A phone that turns its screen without telling the service: nobody is asked what's in front until it's upright again. */
+    @Test fun aTurnedScreenIsEnoughToStopAsking() {
+        open("tagged.game"); pass(2)
+        sideways(true); pass(5)
+        front("chat.app"); pass(10)
+        assertTrue("it still asked behind a sideways game", GameMode.active.value)
+        sideways(false); pass(5)
+        assertFalse("it never noticed the game had gone", GameMode.active.value)
     }
 
     private fun org.robolectric.shadows.ShadowPackageManager.addLaunchable(pkg: String) {

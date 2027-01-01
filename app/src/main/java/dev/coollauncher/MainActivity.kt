@@ -18,6 +18,7 @@ import dev.coollauncher.system.HighRefresh
 import dev.coollauncher.system.QuietNight
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -34,9 +35,10 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) {}
         setContent { LauncherApp(vm) }
         // Game mode: if a game starts while the launcher is in the background, close its screen
-        // so its UI, images and timers don't compete with the game. Home rebuilds it.
+        // so its UI, images and timers don't compete with the game. Home rebuilds it, and game mode is
+        // still on at that moment: only a game that starts later counts.
         lifecycleScope.launch {
-            GameMode.active.collect { on -> if (on && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) finish() }
+            GameMode.active.drop(1).collect { on -> if (on && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) finish() }
         }
     }
 

@@ -3,8 +3,11 @@ package dev.coollauncher.edge
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.SystemClock
+import android.view.Display
+import android.view.Surface
 import dev.coollauncher.system.Permissions
 import java.util.concurrent.Executor
 
@@ -25,6 +28,9 @@ internal class GameWatch(
 
     private val on get() = prefs.getBoolean("game_mode", true)
     private val landscape get() = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    /** The screen itself. [landscape] is what this service was told, and a phone may not tell it. */
+    private val screenSideways get() = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+        .let { it == Surface.ROTATION_90 || it == Surface.ROTATION_270 }
     private val atHome get() = EdgeBarService.homeInFront
 
     private fun enter(pkg: String) { active = true; onEnter(pkg) }
@@ -86,6 +92,8 @@ internal class GameWatch(
     private val uprightLook: Runnable = object : Runnable {
         override fun run() {
             if (atHome || landscape) return
+            // Still playing: ask nobody, only look at the screen again later. What was missed is read then.
+            if (active && screenSideways) { main.postDelayed(this, 4_000); return }
             io.execute {
                 val since = lastLook
                 lastLook = System.currentTimeMillis() - 500 // a little overlap, so nothing slips between looks

@@ -3,6 +3,13 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.24
+
+- **Home stays when you leave a game.** Game mode was still on as home opened, so home closed itself and had to be
+  opened again. It now stays the first time.
+- **Less asking during a game.** If the phone doesn't tell the edge bar that the screen was turned, the check for which
+  app is in front now waits by itself while the screen is sideways.
+
 ## 0.7.23
 
 - **The drawer opens without a hitch.** All of it was built in the first frame of the swipe, every time. It's now built

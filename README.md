@@ -12,9 +12,9 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_cards.webp" width="180" alt="App drawer: each group is a lit shopfront in its own colour">
 </p>
 
-## What's new in 0.7.23
+## What's new in 0.7.24
 
-- The drawer opens without a hitch: it's built while home rests, so a swipe up only has to move it.
+- Home stays the first time when you leave a game, and there's less checking while one is on screen.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 

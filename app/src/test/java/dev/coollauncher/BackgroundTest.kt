@@ -203,6 +203,18 @@ class BackgroundTest {
         }
     }
 
+    /** Game mode is still on when the home key opens home again: it must stay, and that ends game mode. */
+    @Test fun homeOpenedFromAGameStays() {
+        ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("launcher", 0).edit().putBoolean("perm_intro_shown", true).commit()
+        try {
+            GameMode.set(true, "com.activision.callofduty.shooter")
+            ActivityScenario.launch(MainActivity::class.java).use { s ->
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals("home closed itself", Lifecycle.State.RESUMED, s.state)
+            }
+        } finally { GameMode.set(false, null) }
+    }
+
     /** A budget, so the city can't quietly grow: a 1080 x 2400 phone, and every district the same. */
     @Test fun everyDistrictFitsTheMemoryBudget() {
         for (d in District.entries) {
