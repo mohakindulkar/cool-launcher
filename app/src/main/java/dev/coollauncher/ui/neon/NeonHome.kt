@@ -161,11 +161,12 @@ fun NeonHome(
     val density = LocalDensity.current
 
     val home = remember { mutableStateOf<LayoutCoordinates?>(null) }
-    BoxWithConstraints(
-        modifier.fillMaxSize().onPlaced { home.value = it }
-            // Only listens: every touch still reaches whatever is under it.
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) { if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) clock.wake() } } },
-    ) {
+    // Only listens: every touch still reaches whatever is under it.
+    val wakes = Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) { if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) clock.wake() } } }
+    val slide = Modifier.graphicsLayer { translationX = shift() * size.width * 0.12f; alpha = 1f - 0.75f * rise() }
+    // At rest with music on, only the bars move. They sit outside this box, which is then held as one picture.
+    val playing = (music as? MusicState.Playing)?.now?.isPlaying == true && shown
+    BoxWithConstraints(modifier.fillMaxSize().held(playing && clock.asleep).onPlaced { home.value = it }.then(wakes)) {
         val w = constraints.maxWidth
         val h = constraints.maxHeight
         // Where the clock's digits end; the skyline is painted to cover just their feet.
@@ -201,7 +202,6 @@ fun NeonHome(
             wasQuiet = quiet
         }
         val traffic by animateFloatAsState(if (ramPurging) 0f else phone.ramFraction, if (lively) tween(1400) else snap(), label = "traffic")
-        val slide = Modifier.graphicsLayer { translationX = shift() * size.width * 0.12f; alpha = 1f - 0.75f * rise() }
 
         if (cityOn) CityBack(art, c, phase, shift, rise, time, flow = { clock.flow.floatValue })
         else Canvas(Modifier.fillMaxSize()) {
@@ -299,20 +299,20 @@ fun NeonHome(
                 .semantics { contentDescription = "Dismiss ad" },
         )
 
-        Column(
-            Modifier.fillMaxSize().then(slide).navigationBarsPadding().padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            MusicStrip(music, bars, musicCallbacks, replay = bootKey, shown = shown)
-            Spacer(Modifier.height(14.dp))
-        }
-
         // Hung from a fixed height, so they stay put when the music strip grows or shrinks.
         if (style.showSigns && favorites.isNotEmpty()) {
             Box(Modifier.fillMaxSize().then(slide).padding(bottom = maxHeight * (1f - GROUND) + 4.dp, end = 6.dp), contentAlignment = Alignment.BottomEnd) {
                 AppSigns(favorites, style.mono, onLaunch, onRemoveFavorite, onAppInfo, Modifier)
             }
         }
+    }
+    Column(
+        Modifier.fillMaxSize().then(slide).navigationBarsPadding().padding(horizontal = 20.dp - DECK_RIM),
+        verticalArrangement = Arrangement.Bottom,
+    ) {
+        // Only the deck listens: this column covers the screen, and would keep touches from what's under it.
+        Box(wakes) { MusicStrip(music, bars, musicCallbacks, replay = bootKey, shown = shown) }
+        Spacer(Modifier.height(14.dp - DECK_RIM))
     }
 }
 

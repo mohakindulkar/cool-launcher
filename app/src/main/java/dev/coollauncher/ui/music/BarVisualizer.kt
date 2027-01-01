@@ -1,6 +1,7 @@
 package dev.coollauncher.ui.music
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,12 +12,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.coollauncher.media.AudioBars
 import dev.coollauncher.ui.neon.RETRO_FRAME_MS
@@ -43,7 +51,6 @@ fun BarVisualizer(
     segments: Int = 0,
     /** Colour of the peak-hold cell in segmented mode. */
     peak: Color = high,
-    off: Color = Color.Transparent,
 ) {
     val n = source.bandCount
     val shown = remember(n) { FloatArray(n) { RESTING } }
@@ -84,30 +91,40 @@ fun BarVisualizer(
         }
     }
 
-    // Its own layer: only the bars redraw, not the whole music deck.
-    Canvas(modifier.graphicsLayer()) {
-        frame // read so the canvas redraws every frame we publish
-        if (segments > 0) {
+    if (segments > 0) {
+        // Every cell lit, painted once; each bar then shows its share of that picture. 28 copies from
+        // one image instead of some 200 separate cells, 24 times a second.
+        Spacer(modifier.graphicsLayer().drawWithCache {
             val gapX = size.width / n * 0.28f
             val w = (size.width - gapX * (n - 1)) / n
             val gapY = 2.dp.toPx()
             val cellH = (size.height - gapY * (segments - 1)) / segments
-            for (i in 0 until n) {
-                val x = i * (w + gapX)
-                val lit = (shown[i] * segments).roundToInt().coerceIn(1, segments)
-                val pk = (peaks[i] * segments).roundToInt().coerceIn(1, segments)
-                for (k in 0 until segments) {
-                    val y = size.height - (k + 1) * cellH - k * gapY
-                    val c = when {
-                        k == pk - 1 && pk > lit -> peak
-                        k < lit -> lerp(low, high, k.toFloat() / (segments - 1))
-                        else -> off
-                    }
-                    if (c != Color.Transparent) drawRect(c, Offset(x, y), Size(w, cellH))
+            fun top(k: Int) = size.height - (k + 1) * cellH - k * gapY
+            val all = ImageBitmap(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
+            CanvasDrawScope().draw(this, layoutDirection, Canvas(all), size) {
+                for (i in 0 until n) for (k in 0 until segments) drawRect(lerp(low, high, k.toFloat() / (segments - 1)), Offset(i * (w + gapX), top(k)), Size(w, cellH))
+            }
+            onDrawBehind {
+                frame // read so the bars redraw every frame we publish
+                for (i in 0 until n) {
+                    val lit = (shown[i] * segments).roundToInt().coerceIn(1, segments)
+                    val pk = (peaks[i] * segments).roundToInt().coerceIn(1, segments)
+                    // Cut halfway into the gaps, so no cell loses an edge.
+                    val x0 = (i * (w + gapX) - gapX / 2).toInt().coerceAtLeast(0)
+                    val x1 = ((i + 1) * (w + gapX) - gapX / 2).toInt().coerceAtMost(all.width)
+                    val y = (top(lit - 1) - gapY / 2).toInt().coerceAtLeast(0)
+                    val at = IntOffset(x0, y)
+                    val part = IntSize(x1 - x0, all.height - y)
+                    drawImage(all, at, part, at, part, filterQuality = FilterQuality.None)
+                    if (pk > lit) drawRect(peak, Offset(i * (w + gapX), top(pk - 1)), Size(w, cellH))
                 }
             }
-            return@Canvas
-        }
+        })
+        return
+    }
+    // Its own layer: only the bars redraw, not the whole music deck.
+    Canvas(modifier.graphicsLayer()) {
+        frame // read so the canvas redraws every frame we publish
         val gap = size.width / n * 0.32f
         val barW = (size.width - gap * (n - 1)) / n
         val radius = CornerRadius(barW / 2f, barW / 2f)

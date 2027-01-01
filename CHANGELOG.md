@@ -3,6 +3,12 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.21
+
+- **Music costs less.** Every move of the music bars had the whole home screen drawn again, 24 times a second. While
+  music plays and home rests, everything behind the bars is now kept as a finished picture, and so is the music deck.
+  The bars are copied from one image instead of drawn cell by cell. They look and move the same.
+
 ## 0.7.20
 
 - **Home stops drawing when you leave it alone.** While the phone was plugged in, the light running along the health

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -81,14 +83,28 @@ class MusicCallbacks(
 @Composable
 fun MusicStrip(state: MusicState, bars: AudioBars, cb: MusicCallbacks, replay: Any?, shown: Boolean = true) {
     val c = LocalNeon.current
-    Column(Modifier.fillMaxWidth().chassis(c).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)) {
-        when (state) {
-            is MusicState.Playing -> Player(state.now, bars, cb, replay, shown)
-            MusicState.Idle -> QuietRow("Dead air", "Nothing playing", "Open music", cb.onOpenMusicApp)
-            MusicState.NoAccess -> QuietRow("Radio's locked", "Allow notification access to control music here", "Allow", cb.onGrantAccess)
+    val now = (state as? MusicState.Playing)?.now
+    val playing = now?.isPlaying == true && shown
+    Box {
+        Column(Modifier.fillMaxWidth().held(playing).padding(DECK_RIM).chassis(c).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)) {
+            when (state) {
+                is MusicState.Playing -> Player(state.now, cb, replay)
+                MusicState.Idle -> QuietRow("Dead air", "Nothing playing", "Open music", cb.onOpenMusicApp)
+                MusicState.NoAccess -> QuietRow("Radio's locked", "Allow notification access to control music here", "Allow", cb.onGrantAccess)
+            }
         }
+        // Over the deck, in the gap it leaves, so the deck itself isn't redrawn with them.
+        if (now != null) BarVisualizer(
+            source = bars, isPlaying = playing, low = c.signal, high = c.accent, peak = c.alert,
+            segments = 9, modifier = Modifier.padding(DECK_RIM).padding(start = 16.dp, end = 16.dp, top = 12.dp).fillMaxWidth().height(BARS),
+        )
     }
 }
+
+private val BARS = 54.dp
+
+/** Room round the deck for its outline, which a picture cut to the deck's own size would lose. */
+internal val DECK_RIM = 2.dp
 
 @Composable
 private fun QuietRow(title: String, text: String, action: String, onAction: () -> Unit) {
@@ -106,13 +122,9 @@ private fun QuietRow(title: String, text: String, action: String, onAction: () -
 }
 
 @Composable
-private fun Player(now: NowPlaying, bars: AudioBars, cb: MusicCallbacks, replay: Any?, shown: Boolean) {
+private fun Player(now: NowPlaying, cb: MusicCallbacks, replay: Any?) {
     val c = LocalNeon.current
-    BarVisualizer(
-        source = bars, isPlaying = now.isPlaying && shown, low = c.signal, high = c.accent, peak = c.alert,
-        off = Color.Transparent, segments = 9, modifier = Modifier.fillMaxWidth().height(54.dp),
-    )
-    Spacer(Modifier.height(2.dp))
+    Spacer(Modifier.height(BARS + 2.dp))
     Seek(now, cb.onSeek)
     Spacer(Modifier.height(6.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -159,11 +171,11 @@ private fun Seek(now: NowPlaying, onSeek: (Long) -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     WhileVisible(now.isPlaying) { while (now.isPlaying) { delay(250); tick++ } }
     var drag by remember { mutableStateOf<Float?>(null) }
-    val live = tick.let { (now.positionNow().toFloat() / now.durationMs).coerceIn(0f, 1f) }
-    val f = drag ?: live
-    val shown = (f * now.durationMs).toLong()
+    // Read while drawing: a tick moves the line without rebuilding the row. The time changes once a second.
+    val live = { tick.let { (now.positionNow().toFloat() / now.durationMs).coerceIn(0f, 1f) } }
+    val time by remember(now) { derivedStateOf { formatTime(((drag ?: live()) * now.durationMs).toLong()) } }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(formatTime(shown), style = NeonType.readout, color = c.text, modifier = Modifier.width(44.dp))
+        Text(time, style = NeonType.readout, color = c.text, modifier = Modifier.width(44.dp))
         Canvas(
             Modifier
                 .weight(1f)
@@ -179,14 +191,15 @@ private fun Seek(now: NowPlaying, onSeek: (Long) -> Unit) {
                         onDragCancel = { drag = null },
                     ) { change, dx ->
                         change.consume()
-                        drag = ((drag ?: live) + dx / size.width).coerceIn(0f, 1f)
+                        drag = ((drag ?: live()) + dx / size.width).coerceIn(0f, 1f)
                     }
                 }
-                .semantics { contentDescription = "Seek. ${formatTime(now.positionNow())} of ${formatTime(now.durationMs)}" },
+                .semantics { contentDescription = "Seek. ${formatTime(now.positionNow())} of ${formatTime(now.durationMs)}" }
+                .graphicsLayer(),
         ) {
             val y = size.height / 2
             val th = if (drag != null) 5.dp.toPx() else 3.dp.toPx()
-            val x = size.width * f
+            val x = size.width * (drag ?: live())
             drawRect(c.text.copy(alpha = 0.22f), Offset(0f, y - th / 2), Size(size.width, th))
             drawRect(c.accent, Offset(0f, y - th / 2), Size(x, th))
             // A slanted marker, cut the same way as the battery bar's end.

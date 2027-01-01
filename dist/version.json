@@ -1,12 +1,10 @@
 {
-  "versionCode": 52,
-  "versionName": "0.7.20",
+  "versionCode": 53,
+  "versionName": "0.7.21",
   "sizeBytes": 2993708,
-  "notes": "Home rests when you do",
+  "notes": "Music costs less",
   "changes": [
-    "Home no longer redraws non-stop while the phone is charging",
-    "15 seconds after your last touch the glitches, charging light and traffic rest too; one touch wakes them",
-    "120 Hz while you touch, swipe or open things; otherwise the phone picks the rate",
-    "Home's timers stop as soon as another window is in front"
+    "While music plays, only the bars and the seek line are drawn again, not the whole home screen",
+    "The bars look and move the same"
   ]
 }

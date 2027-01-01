@@ -12,10 +12,9 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_cards.webp" width="180" alt="App drawer: each group is a lit shopfront in its own colour">
 </p>
 
-## What's new in 0.7.20
+## What's new in 0.7.21
 
-- Home no longer redraws non-stop while the phone is charging. Left alone for 15 seconds, everything on it rests, and one touch wakes it.
-- 120 Hz while you touch, swipe or open things; otherwise the phone picks the refresh rate.
+- Less work while music plays: the music bars no longer have the whole home screen drawn again with them. They look and move the same.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 

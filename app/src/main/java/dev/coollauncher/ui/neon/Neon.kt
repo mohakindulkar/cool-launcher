@@ -369,6 +369,13 @@ fun Glitch(trigger: Any?, modifier: Modifier = Modifier, durationMs: Int = 380, 
     }
 }
 
+/**
+ * Keeps what's inside as one finished picture while [on]. Compose redraws the whole window for any
+ * change in it, so without this the music bars would have the entire home replayed 24 times a second.
+ */
+fun Modifier.held(on: Boolean): Modifier =
+    graphicsLayer { compositingStrategy = if (on) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
+
 /** Draws [content] flattened to a single colour (used for the glitch ghosts). */
 @Composable
 private fun TintBox(color: Color, content: @Composable () -> Unit) {
