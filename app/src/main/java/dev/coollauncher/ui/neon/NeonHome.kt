@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -165,9 +167,10 @@ fun NeonHome(
     // Only listens: every touch still reaches whatever is under it.
     val wakes = Modifier.pointerInput(Unit) { awaitPointerEventScope { while (true) { if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) clock.wake() } } }
     val slide = Modifier.graphicsLayer {
-        translationX = shift() * size.width * 0.12f; alpha = 1f - 0.75f * rise()
-        // Behind the drawer it only fades, so it's drawn once and that picture is faded.
-        compositingStrategy = if (rise() > 0f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        translationX = shift() * (home.value?.size?.width ?: 0) * 0.12f; alpha = 1f - 0.75f * rise()
+        // Behind the drawer it only fades, so it's drawn once and that picture is faded. Always kept, because
+        // making it costs a frame just as the drawer starts to move; so put this on no more than it has to hold.
+        compositingStrategy = CompositingStrategy.Offscreen
     }
     // At rest with music on, only the bars move. They sit outside this box, which is then held as one picture.
     val playing = (music as? MusicState.Playing)?.now?.isPlaying == true && shown
@@ -214,7 +217,8 @@ fun NeonHome(
             drawRect(Brush.verticalGradient(0f to c.bg.copy(alpha = 0.72f), 0.45f to c.bg.copy(alpha = 0.30f), 1f to c.bg.copy(alpha = 0.88f)))
         }
 
-        Column(Modifier.fillMaxSize().then(slide).statusBarsPadding().padding(horizontal = 20.dp)) {
+        // Room at the bottom for the clock, whose digits hang a little below their box.
+        Column(Modifier.fillMaxWidth().then(slide).statusBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) {
             Spacer(Modifier.height(8.dp))
             HealthBar(phone, animate = alive && lively)
             RamBar(phone, purging = ramPurging, message = ramMessage, onClick = onClearRam)
@@ -306,15 +310,12 @@ fun NeonHome(
 
         // Hung from a fixed height, so they stay put when the music strip grows or shrinks.
         if (style.showSigns && favorites.isNotEmpty()) {
-            Box(Modifier.fillMaxSize().then(slide).padding(bottom = maxHeight * (1f - GROUND) + 4.dp, end = 6.dp), contentAlignment = Alignment.BottomEnd) {
-                AppSigns(favorites, style.mono, onLaunch, onRemoveFavorite, onAppInfo, Modifier)
+            Box(Modifier.fillMaxSize().padding(bottom = maxHeight * (1f - GROUND) + 4.dp), contentAlignment = Alignment.BottomEnd) {
+                AppSigns(favorites, style.mono, onLaunch, onRemoveFavorite, onAppInfo, slide.padding(end = 6.dp))
             }
         }
     }
-    Column(
-        Modifier.fillMaxSize().then(slide).navigationBarsPadding().padding(horizontal = 20.dp - DECK_RIM),
-        verticalArrangement = Arrangement.Bottom,
-    ) {
+    Column(Modifier.fillMaxHeight().wrapContentHeight(Alignment.Bottom).then(slide).navigationBarsPadding().padding(horizontal = 20.dp - DECK_RIM)) {
         // Only the deck listens: this column covers the screen, and would keep touches from what's under it.
         Box(wakes) { MusicStrip(music, bars, musicCallbacks, replay = bootKey, shown = shown) }
         Spacer(Modifier.height(14.dp - DECK_RIM))

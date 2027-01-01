@@ -394,8 +394,9 @@ private fun TintBox(color: Color, content: @Composable () -> Unit) {
  * accent, signal and alert bars flashing across. [amount] 0 draws normally, 1 is the worst.
  * The pattern steps rather than slides, so it reads as glitching, not wobbling.
  * While it's torn the content is held as one picture, or every slice would draw all of it again.
+ * [hold] keeps that picture at other times too, so it's there before the tear starts.
  */
-fun Modifier.neonTear(c: NeonColors, amount: () -> Float): Modifier = drawWithContent {
+fun Modifier.neonTear(c: NeonColors, hold: () -> Boolean = { false }, amount: () -> Float): Modifier = drawWithContent {
     val a = amount().coerceIn(0f, 1f)
     if (a < TORN) { drawContent(); return@drawWithContent }
     val r = Random((a * 24).toInt() * 7919 + 13)
@@ -413,7 +414,7 @@ fun Modifier.neonTear(c: NeonColors, amount: () -> Float): Modifier = drawWithCo
         drawRect(colors[it % 3].copy(alpha = 0.75f * a * c.bloom.coerceAtLeast(0.5f)),
             Offset(x, y), Size(size.width * (0.3f + r.nextFloat() * 0.7f), h))
     }
-}.graphicsLayer { compositingStrategy = if (amount() < TORN) CompositingStrategy.Auto else CompositingStrategy.Offscreen }
+}.graphicsLayer { compositingStrategy = if (amount() < TORN && !hold()) CompositingStrategy.Auto else CompositingStrategy.Offscreen }
 
 /** Less than this is too little to see. */
 private const val TORN = 0.02f

@@ -253,6 +253,7 @@ fun AppDrawer(
     SideEffect {
         pullState?.atTop = { grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0 }
         pullState?.blocked = shown != null
+        pullState?.fresh = { query.isEmpty() && open.isEmpty() && opened == null && browse.firstVisibleItemIndex == 0 && browse.firstVisibleItemScrollOffset == 0 }
     }
     DisposableEffect(pullState) { onDispose { pullState?.blocked = false } }
     BackHandler(enabled = query.isNotEmpty()) { query = "" }

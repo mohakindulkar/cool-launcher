@@ -15,6 +15,8 @@ class DrawerPullState {
     @Volatile var atTop: () -> Boolean = { true }
     /** True while something inside the drawer owns gestures (an opened group). */
     @Volatile var blocked = false
+    /** True while it looks the way it opens: nothing typed, scrolled or unfolded. */
+    @Volatile var fresh: () -> Boolean = { true }
 }
 
 interface DrawerPullHandler {

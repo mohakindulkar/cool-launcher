@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -137,7 +138,7 @@ fun LauncherApp(vm: LauncherViewModel) {
             ) {
                 HomeLayer(ui, motion, phone, ledger)
                 for (right in listOf(true, false)) SwipeSign(vm, motion, right)
-                if (motion.drawerShown) DrawerLayer(ui, motion)
+                if (rememberDrawerBuilt(ui, motion) || motion.drawerShown) DrawerLayer(ui, motion)
             }
             ui.lockTarget?.let { TargetLock(it, ui.lock.value) }
             if (poweringOff) PowerOffFx(ui.power.value)
@@ -224,6 +225,7 @@ private fun ComeAndGo(ui: LauncherUi, motion: HomeMotion) {
             if (motion.drawer.value < 0.01f && !ui.settingsOpen) ui.bootKey++
             ui.settingsOpen = false
             ui.sheet = null
+            if (motion.drawerShown) motion.homeClosedIt = true
             motion.moveDrawer(0f)
         }
     }
@@ -365,6 +367,31 @@ private fun BoxScope.SwipeSign(vm: LauncherViewModel, motion: HomeMotion, right:
     )
 }
 
+/**
+ * True once home has settled: the drawer is then built out of sight, so a swipe only has to move it.
+ * It always opens as new, so one that was used is built again, and behind other apps there is none.
+ */
+@Composable
+private fun rememberDrawerBuilt(ui: LauncherUi, motion: HomeMotion): Boolean {
+    val resumed = rememberResumed()
+    val loading = ui.vm.loading.collectAsStateWithLifecycle().value
+    val focus = LocalFocusManager.current
+    var built by remember { mutableStateOf(false) }
+    // At once, not at the next frame: there is none until home comes back, which it has to do without this.
+    LifecycleResumeEffect(Unit) { onPauseOrDispose { built = false } }
+    LaunchedEffect(motion.drawerShown, resumed, loading, built) {
+        if (motion.drawerShown) { built = true; return@LaunchedEffect }
+        focus.clearFocus() // from the search box, or its cursor would blink on unseen
+        if (motion.homeClosedIt || !motion.pullState.fresh()) built = false
+        motion.homeClosedIt = false
+        if (resumed && !loading) { delay(SETTLE_MS); built = true }
+    }
+    return built
+}
+
+/** Long enough for the lights of a homecoming to be mostly on. */
+private const val SETTLE_MS = 700L
+
 /** The drawer rises with your finger, torn on the way, and glitches once more as it lands. */
 @Composable
 private fun DrawerLayer(ui: LauncherUi, motion: HomeMotion) {
@@ -393,12 +420,14 @@ private fun DrawerLayer(ui: LauncherUi, motion: HomeMotion) {
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = (motion.drawer.value * 1.3f).coerceIn(0f, 0.88f) }.drawBehind { drawRect(colors.bg) })
     // The motion lives on this box, so following your finger never rebuilds what's in it.
     Box(
-        Modifier
+        // Built ahead, it waits off to the side, where touches and screen readers can't find it.
+        (if (motion.drawerShown) Modifier else Modifier.clearAndSetSemantics {})
             .graphicsLayer {
+                translationX = if (motion.drawerShown) 0f else motion.height * 2f
                 translationY = (1f - motion.drawer.value) * motion.height * 0.35f
                 alpha = (motion.drawer.value * 1.6f).coerceIn(0f, 1f)
             }
-            .neonTear(colors) { motion.drawer.value.let { d -> maxOf(4f * d * (1f - d), burst.value) } },
+            .neonTear(colors, hold = { motion.drawer.value < 0.5f }) { motion.drawer.value.let { d -> maxOf(4f * d * (1f - d), burst.value) } },
     ) {
         val pinned by vm.favorites.collectAsStateWithLifecycle()
         AppDrawer(

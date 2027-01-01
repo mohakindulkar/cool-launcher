@@ -3,6 +3,13 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.23
+
+- **The drawer opens without a hitch.** All of it was built in the first frame of the swipe, every time. It's now built
+  out of sight just after home settles, with its picture ready, so a swipe only has to move it. It still opens as new
+  each time, and it's let go as soon as you leave home. The pictures of home's clock, signs and music deck are kept
+  ready as well, and cover only what they show.
+
 ## 0.7.22
 
 - **A smoother drawer.** The glitch on the way up cuts the drawer into 14 slices, and every slice drew the whole drawer

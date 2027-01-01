@@ -72,6 +72,8 @@ class HomeMotion(private val ui: LauncherUi, private val scope: CoroutineScope, 
     // ---- Pulling the open drawer down. Measured on a parent that doesn't move. ----
 
     val pullState = DrawerPullState()
+    /** The home key closed the drawer, which can leave a menu open in it. */
+    var homeClosedIt = false
     val pull = object : DrawerPullHandler {
         private var start = 1f
         override fun onPull(dy: Float) {
