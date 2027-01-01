@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -61,7 +60,6 @@ import dev.coollauncher.data.Search
 import dev.coollauncher.data.SwipeSlot
 import dev.coollauncher.edge.ShizukuState
 import dev.coollauncher.media.Waiting
-import dev.coollauncher.system.HighRefresh
 import dev.coollauncher.system.PhoneState
 import dev.coollauncher.system.Place
 import dev.coollauncher.system.QuietNight
@@ -110,7 +108,6 @@ fun LauncherApp(vm: LauncherViewModel) {
     val haptics = remember(view) { SoftHaptics(view) }
     val scope = rememberCoroutineScope()
     val ui = remember { LauncherUi(vm, context, view, scope) }
-    SideEffect { HighRefresh.requestOnView(view) }
     AnswerAndroid(ui)
     WatchThePhone(ui)
 

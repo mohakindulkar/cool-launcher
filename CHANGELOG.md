@@ -3,6 +3,15 @@
 These notes describe each version as it was. The Expressive look, its clocks and its cards were
 removed in 0.7.
 
+## 0.7.20
+
+- **Home stops drawing when you leave it alone.** While the phone was plugged in, the light running along the health
+  bar redrew home about 94 times a second, for as long as it was on screen. It now rests 15 seconds after the last
+  touch, along with the health bar faults, the clock's glitch, the ad's tear and the traffic. One touch starts them again.
+- **120 Hz only when it shows.** Home asks for it while you touch it and for 2.5 seconds after, then lets the phone
+  choose. The edge panel asks only while it is open.
+- Home's timers stop as soon as another window is in front. The Tower clock, which has no seconds, updates once a minute at rest.
+
 ## 0.7.19
 
 - **Less battery on the home screen.** Rain, lightning, traffic and the music bars move at 24 fps, and the city

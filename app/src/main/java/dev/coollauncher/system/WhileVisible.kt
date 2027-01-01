@@ -15,7 +15,7 @@ import kotlinx.coroutines.CoroutineScope
  * app or game is in front.
  */
 @Composable
-fun WhileVisible(key: Any?, state: Lifecycle.State = Lifecycle.State.STARTED, block: suspend CoroutineScope.() -> Unit) {
+fun WhileVisible(key: Any?, state: Lifecycle.State = Lifecycle.State.RESUMED, block: suspend CoroutineScope.() -> Unit) {
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner, key, state) { owner.lifecycle.repeatOnLifecycle(state, block) }
 }

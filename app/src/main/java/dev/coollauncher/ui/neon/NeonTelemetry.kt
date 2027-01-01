@@ -67,6 +67,7 @@ private data class Fault(val kind: Int, val t: Float)
 private fun rememberFault(enabled: Boolean): Fault? {
     var fault by remember { mutableStateOf<Fault?>(null) }
     LaunchedEffect(enabled) {
+        fault = null // never rest in the middle of one
         if (!enabled) return@LaunchedEffect
         var last = -1
         while (true) {

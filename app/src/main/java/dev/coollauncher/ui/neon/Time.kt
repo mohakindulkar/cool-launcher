@@ -17,14 +17,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-/** Ticks once a second, aligned to the wall clock so minutes flip on time. */
+/** Ticks every [every] seconds, aligned to the wall clock so minutes flip on time. */
 @Composable
-fun rememberNow(): LocalDateTime {
+fun rememberNow(every: Int = 1): LocalDateTime {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
-    WhileVisible(Unit) {
+    WhileVisible(every) {
         while (true) {
             now = LocalDateTime.now()
-            delay(1000L - System.currentTimeMillis() % 1000L)
+            delay(every * 1000L - System.currentTimeMillis() % (every * 1000L))
         }
     }
     return now

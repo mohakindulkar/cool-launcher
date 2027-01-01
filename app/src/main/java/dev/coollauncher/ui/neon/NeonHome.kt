@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -151,18 +152,19 @@ fun NeonHome(
     shown: Boolean = true,
     /** Paint the city during composition; for screenshots. */
     inlineCity: Boolean = false,
-    now: LocalDateTime = rememberNow(),
+    clock: CityClock = remember { CityClock() },
+    /** Every second only for the faces that show seconds; else for the glitch, and once a minute at rest. */
+    now: LocalDateTime = rememberNow(if (style.face != NeonClock.Stack) 1 else if (clock.asleep) 60 else 20),
 ) {
     val c = LocalNeon.current
     val context = LocalContext.current
     val density = LocalDensity.current
 
     val home = remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val cityClock = remember { mutableStateOf<CityClock?>(null) }
     BoxWithConstraints(
         modifier.fillMaxSize().onPlaced { home.value = it }
             // Only listens: every touch still reaches whatever is under it.
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) { if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) cityClock.value?.wake() } } },
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) { if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) clock.wake() } } },
     ) {
         val w = constraints.maxWidth
         val h = constraints.maxHeight
@@ -181,9 +183,10 @@ fun NeonHome(
             phase = phase, weather = readout?.sky ?: sky, colors = c, district = district,
         )
         val art = rememberCity(spec, inlineCity)
-        val clock = rememberCityClock(alive && cityOn && !phone.critical, phone.strain == Strain.Eased, bootKey to ramPurging)
+        rememberCityClock(alive && cityOn && !phone.critical, phone.strain == Strain.Eased, bootKey to ramPurging, clock)
+        // Left alone, home holds still: nothing may ask for frames until the next touch.
+        val lively = !clock.asleep
         val time = clock.seconds
-        cityClock.value = clock
         val power = rememberPower(bootKey, ramPurging)
         // A new view or new weather arrives with a power cut, the way everything does here.
         val scene = art?.spec?.let { it.district to it.weather }
@@ -197,7 +200,7 @@ fun NeonHome(
             if (quiet != wasQuiet && !ramPurging) { power.snapTo(0.10f); power.lightsOn() }
             wasQuiet = quiet
         }
-        val traffic by animateFloatAsState(if (ramPurging) 0f else phone.ramFraction, tween(1400), label = "traffic")
+        val traffic by animateFloatAsState(if (ramPurging) 0f else phone.ramFraction, if (lively) tween(1400) else snap(), label = "traffic")
         val slide = Modifier.graphicsLayer { translationX = shift() * size.width * 0.12f; alpha = 1f - 0.75f * rise() }
 
         if (cityOn) CityBack(art, c, phase, shift, rise, time, flow = { clock.flow.floatValue })
@@ -208,14 +211,14 @@ fun NeonHome(
 
         Column(Modifier.fillMaxSize().then(slide).statusBarsPadding().padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(8.dp))
-            HealthBar(phone, animate = alive)
+            HealthBar(phone, animate = alive && lively)
             RamBar(phone, purging = ramPurging, message = ramMessage, onClick = onClearRam)
             Spacer(Modifier.height(14.dp))
             val alarm = remember(now.minute) { nextAlarmText(context) }
             GreetingLine(greeting(now.hour), dateText(now), alarm, weather, hasPlace, onPickPlace, ramPurging, waiting, onNotifications)
             Spacer(Modifier.height(if (style.face == NeonClock.Ring) 18.dp else 22.dp))
             Glitch(trigger = bootKey, durationMs = 440) {
-                ClockFace(style.face, now, onFace, Modifier.onGloballyPositioned {
+                ClockFace(style.face, now, lively, onFace, Modifier.onGloballyPositioned {
                     // Measured inside home, so a slide or the power-off squeeze can't move the skyline.
                     val top = home.value?.localPositionOf(it, Offset.Zero)?.y ?: return@onGloballyPositioned
                     foot = (top + it.size.height).roundToInt()
@@ -261,7 +264,7 @@ fun NeonHome(
             if (top < spec.crest + h * 0.03f) Rect.Zero else Rect(w * 0.04f, top, w * 0.66f, top + holo.height)
         }
         val tear = remember { Animatable(0f) }
-        LaunchedEffect(ad) { if (ad != null && alive) { tear.snapTo(1f); tear.animateTo(0f, tween(420)) } }
+        LaunchedEffect(ad) { if (ad != null && alive && lively) { tear.snapTo(1f); tear.animateTo(0f, tween(420)) } }
         if (cityOn) CityFront(art, c, { traffic }, phone.charging, { power.value }, shift, rise, time, holo = holo.takeIf { at != Rect.Zero }, holoAt = at, glitch = { tear.value }, flow = { if (inlineCity) 1f else clock.flow.floatValue }, crest = spec?.crest ?: 0, quiet = quiet)
         // The landmark, from the clock's feet to the street. Under the hologram, which overlaps it a little.
         if (cityOn && art != null && foot > 0) {
@@ -404,7 +407,7 @@ private fun fitSize(digits: Int, colon: Boolean, width: Dp): TextUnit {
 }
 
 @Composable
-private fun ClockFace(face: NeonClock, now: LocalDateTime, onFace: (NeonClock) -> Unit, modifier: Modifier) {
+private fun ClockFace(face: NeonClock, now: LocalDateTime, lively: Boolean, onFace: (NeonClock) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val (h, m) = hm(now, DateFormat.is24HourFormat(context))
     BoxWithConstraints(
@@ -418,23 +421,23 @@ private fun ClockFace(face: NeonClock, now: LocalDateTime, onFace: (NeonClock) -
     ) {
         val tick = glitchTick(now)
         when (face) {
-            NeonClock.Hud -> Skyline(h, m, now.second, maxWidth, tick)
-            NeonClock.Ring -> Orbit(h, m, now, maxWidth, tick)
-            NeonClock.Stack -> Tower(h, m, maxWidth, tick)
+            NeonClock.Hud -> Skyline(h, m, now.second, maxWidth, tick, lively)
+            NeonClock.Ring -> Orbit(h, m, now, maxWidth, tick, lively)
+            NeonClock.Stack -> Tower(h, m, maxWidth, tick, lively)
         }
     }
 }
 
 /** Skyline: the time in one line, wall to wall. */
 @Composable
-private fun Skyline(h: String, m: String, second: Int, width: Dp, tick: Int) {
+private fun Skyline(h: String, m: String, second: Int, width: Dp, tick: Int, lively: Boolean) {
     val c = LocalNeon.current
     val size = fitSize(4, true, width - 2.dp)
     val st = digitStyle(size)
     Column {
         SecondsRail(second)
         Spacer(Modifier.height(10.dp))
-        Glitch(trigger = tick, durationMs = 520) {
+        Glitch(trigger = tick, durationMs = 520, enabled = lively) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Digits(h, st, c.accent)
                 Box(Modifier.graphicsLayer { alpha = if (second % 2 == 0) 1f else 0.35f }) { Digits(":", st, c.accent) }
@@ -446,7 +449,7 @@ private fun Skyline(h: String, m: String, second: Int, width: Dp, tick: Int) {
 
 /** Orbit: a ring of sixty seconds that rises from behind the skyline like a second moon. */
 @Composable
-private fun Orbit(h: String, m: String, now: LocalDateTime, width: Dp, tick: Int) {
+private fun Orbit(h: String, m: String, now: LocalDateTime, width: Dp, tick: Int, lively: Boolean) {
     val c = LocalNeon.current
     val d = width * 0.86f
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -465,7 +468,7 @@ private fun Orbit(h: String, m: String, now: LocalDateTime, width: Dp, tick: Int
                 drawCircle(c.text.copy(alpha = 0.22f), r, style = Stroke(1.dp.toPx()))
                 drawCircle(c.signal, 7.dp.toPx(), Offset(center.x + (r * Math.cos(a)).toFloat(), center.y + (r * Math.sin(a)).toFloat()))
             }
-            Glitch(trigger = tick) {
+            Glitch(trigger = tick, enabled = lively) {
                 val st = digitStyle(fitSize(4, true, d * 0.68f))
                 Row {
                     Digits(h, st, c.accent)
@@ -479,10 +482,10 @@ private fun Orbit(h: String, m: String, now: LocalDateTime, width: Dp, tick: Int
 
 /** Tower: hours stacked on minutes, as tall as a building. */
 @Composable
-private fun Tower(h: String, m: String, width: Dp, tick: Int) {
+private fun Tower(h: String, m: String, width: Dp, tick: Int, lively: Boolean) {
     val c = LocalNeon.current
     val st = digitStyle(fitSize(2, false, width * 0.54f))
-    Glitch(trigger = tick) {
+    Glitch(trigger = tick, enabled = lively) {
         Column {
             Digits(h, st, c.accent)
             Spacer(Modifier.height(14.dp))

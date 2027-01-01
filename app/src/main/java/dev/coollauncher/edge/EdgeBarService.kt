@@ -419,7 +419,6 @@ class EdgeBarService : Service() {
 
     private fun addPanel() {
         val params = overlayParams(touch = false)
-        HighRefresh.bestModeId(this)?.let { params.preferredDisplayModeId = it }
         val view = overlayView(this, owner) { EdgePanel(ui) }
         panelView = view
         // Hidden until a swipe starts. A full-screen overlay that's always there makes apps that
@@ -429,11 +428,21 @@ class EdgeBarService : Service() {
         HighRefresh.requestOnView(view)
     }
 
-    private val hidePanel = Runnable { panelView?.visibility = View.GONE }
+    private val hidePanel = Runnable { showPanel(false) }
+
+    /** The fast mode is asked for only while the panel shows, never by the hidden window. */
+    private fun showPanel(on: Boolean) {
+        val view = panelView ?: return
+        if ((view.visibility == View.VISIBLE) == on) return
+        view.visibility = if (on) View.VISIBLE else View.GONE
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        params.preferredDisplayModeId = if (on) HighRefresh.bestModeId(this) ?: 0 else 0
+        runCatching { wm.updateViewLayout(view, params) }
+    }
 
     private fun showPanel() {
         main.removeCallbacks(hidePanel)
-        if (panelView?.visibility != View.VISIBLE) panelView?.visibility = View.VISIBLE
+        showPanel(true)
     }
 
     /** Leaves time for the rail and back arrow to animate out, then hides the overlay again. */

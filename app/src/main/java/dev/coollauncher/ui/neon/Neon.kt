@@ -329,12 +329,14 @@ fun DecodeText(
  * slices jump sideways and split into signal and alert colours, then everything snaps back.
  */
 @Composable
-fun Glitch(trigger: Any?, modifier: Modifier = Modifier, durationMs: Int = 380, content: @Composable () -> Unit) {
+fun Glitch(trigger: Any?, modifier: Modifier = Modifier, durationMs: Int = 380, enabled: Boolean = true, content: @Composable () -> Unit) {
     val c = LocalNeon.current
     var frame by remember { mutableIntStateOf(-1) }
     var first by remember { mutableStateOf(true) }
     LaunchedEffect(trigger) {
         if (first) { first = false; return@LaunchedEffect }
+        frame = -1 // whatever the last one was cut off at
+        if (!enabled) return@LaunchedEffect
         val steps = durationMs / 40
         for (i in 0 until steps) { frame = i; delay(40) }
         frame = -1

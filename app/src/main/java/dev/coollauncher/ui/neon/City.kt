@@ -12,7 +12,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
 import dev.coollauncher.system.WhileVisible
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -140,12 +139,16 @@ fun rememberCity(spec: CitySpec?, inline: Boolean = false): CityArt? {
     return City.cached?.takeIf { spec == null || (it.spec.width == spec.width && it.spec.height == spec.height) }
 }
 
-/** The city's clock: [seconds] drives rain and traffic, [flow] is 1 while they move and 0 at rest. */
+/**
+ * The city's clock: [seconds] drives rain and traffic, [flow] is 1 while they move and 0 at rest.
+ * Everything else that moves by itself on home stops with it, once it is [asleep].
+ */
 class CityClock {
     val seconds = mutableFloatStateOf(0f)
     val flow = mutableFloatStateOf(0f)
     internal var left = CITY_AWAKE_MS
-    internal var asleep by mutableStateOf(false)
+    var asleep by mutableStateOf(false)
+        internal set
 
     /** Any touch keeps the city going, or starts it again. */
     fun wake() { left = CITY_AWAKE_MS; asleep = false }
@@ -165,13 +168,15 @@ internal const val RETRO_FRAME_MS = 42L
  * stops, rather than hanging in the air.
  */
 @Composable
-fun rememberCityClock(running: Boolean, eased: Boolean, wake: Any?): CityClock {
-    val clock = remember { CityClock().also { onCityClock?.invoke(it) } }
+fun rememberCityClock(running: Boolean, eased: Boolean, wake: Any?, clock: CityClock = remember { CityClock() }): CityClock {
+    remember(clock) { onCityClock?.invoke(clock) }
     LaunchedEffect(wake) { clock.wake() }
-    LaunchedEffect(running) { if (!running) clock.flow.floatValue = 0f }
-    WhileVisible(listOf(running, eased, clock.asleep), Lifecycle.State.RESUMED) {
-        if (!running || clock.asleep) return@WhileVisible
+    LaunchedEffect(running) { if (running) clock.wake() else clock.flow.floatValue = 0f }
+    WhileVisible(listOf(running, eased, clock.asleep)) {
+        if (clock.asleep) return@WhileVisible
         clock.left = CITY_AWAKE_MS
+        // No moving city (a wallpaper, motion switched off): the rest of home still goes to sleep on time.
+        if (!running) { while (clock.left > 0) { delay(1_000); clock.left -= 1_000 }; clock.asleep = true; return@WhileVisible }
         val step = if (eased) RETRO_FRAME_MS * 2 else RETRO_FRAME_MS
         while (clock.left > 0) {
             delay(step)

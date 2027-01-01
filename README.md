@@ -12,10 +12,10 @@ your home screen is run by your phone, and everything in it wants something from
   <img src="docs/drawer_cards.webp" width="180" alt="App drawer: each group is a lit shopfront in its own colour">
 </p>
 
-## What's new in 0.7.19
+## What's new in 0.7.20
 
-- Less battery on the home screen: rain, snow, petals, lightning, traffic and the music bars move at 24 fps, and the city rests after 15 seconds without a touch.
-- Swipes, the drawer and every other animation stay at 120 Hz.
+- Home no longer redraws non-stop while the phone is charging. Left alone for 15 seconds, everything on it rests, and one touch wakes it.
+- 120 Hz while you touch, swipe or open things; otherwise the phone picks the refresh rate.
 
 Everything before it is in the [changelog](CHANGELOG.md).
 

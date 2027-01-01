@@ -3,6 +3,7 @@ package dev.coollauncher
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
@@ -31,7 +32,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Home stays put on Back. Whatever is open on it adds its own handler later, and those go first.
         onBackPressedDispatcher.addCallback(this) {}
-        HighRefresh.apply(this)
         setContent { LauncherApp(vm) }
         // Game mode: if a game starts while the launcher is in the background, close its screen
         // so its UI, images and timers don't compete with the game. Home rebuilds it.
@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        HighRefresh.apply(this)
+        goFast()
         EdgeBarService.homeInFront = true
         QuietNight.endIfMorning(this)
         vm.onResume()
@@ -72,8 +72,27 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        goFast()
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) vm.onHomePressed()
     }
 
-    private companion object { const val REST_AFTER_MS = 30_000L }
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> goFast(held = true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> goFast()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private val easeOff = Runnable { HighRefresh.set(this, fast = false) }
+
+    /** 120 Hz while a finger is down, and long enough after for flings and transitions to finish. */
+    private fun goFast(held: Boolean = false) {
+        val decor = window.decorView
+        decor.removeCallbacks(easeOff)
+        HighRefresh.set(this, fast = true)
+        if (!held) decor.postDelayed(easeOff, FAST_MS)
+    }
+
+    private companion object { const val REST_AFTER_MS = 30_000L; const val FAST_MS = 2_500L }
 }
